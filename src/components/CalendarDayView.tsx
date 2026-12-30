@@ -14,7 +14,6 @@ import {
 interface CalendarDayViewProps {
   selectedDate: Date
   onSelectDate: (date: Date) => void
-  slideDirection?: 'left' | 'right' | 'none'
   sessions: LessonSession[]
   studentsMap: Map<string, Student>
   todayISO: string
@@ -35,7 +34,6 @@ function getCurrentMinuteOfDay(): number {
 export function CalendarDayView({
   selectedDate,
   onSelectDate,
-  slideDirection = 'none',
   sessions,
   studentsMap,
   todayISO,
@@ -233,17 +231,7 @@ export function CalendarDayView({
         )}
       </div>
 
-      <div
-        key={selectedISO}
-        ref={scrollRef}
-        className={`max-h-[60vh] overflow-y-auto calendar-scroll pb-16 ${
-          slideDirection === 'right'
-            ? 'animate-slide-right'
-            : slideDirection === 'left'
-              ? 'animate-slide-left'
-              : 'animate-tab-enter'
-        }`}
-      >
+      <div ref={scrollRef} className="max-h-[60vh] overflow-y-auto calendar-scroll pb-16">
         <div
           className="grid grid-cols-[58px_1fr] relative"
           style={{ height: `${totalHeight}px` }}

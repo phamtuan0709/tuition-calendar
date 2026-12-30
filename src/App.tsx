@@ -5,8 +5,11 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Plus,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Settings,
   Share2,
@@ -14,7 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppShareInstallModal,
   type BeforeInstallPromptEvent,
@@ -22,6 +25,7 @@ import {
 import { CalendarDayView } from './components/CalendarDayView'
 import { CalendarMonthView } from './components/CalendarMonthView'
 import { CalendarWeekView } from './components/CalendarWeekView'
+import { CloudSyncModal } from './components/CloudSyncModal'
 import { FilterBar } from './components/FilterBar'
 import { NotificationModal } from './components/NotificationModal'
 import { SessionModal } from './components/SessionModal'
@@ -45,6 +49,19 @@ import type {
   Student,
   TemplateConfig,
 } from './types'
+import {
+  clearCloudConfig,
+  connectGitHubGist,
+  getLocalUpdatedAt,
+  loadCloudConfig,
+  parsePairingHashFromUrl,
+  pullFromCloudGist,
+  pushToCloudGist,
+  saveCloudConfig,
+  setLocalUpdatedAt,
+  type CloudSyncConfig,
+  type SyncStatus,
+} from './utils/cloudSync'
 import {
   dispatchSystemNotification,
   getEffectiveReminderMinutes,
@@ -134,12 +151,6 @@ const TAB_ORDER: Record<MainTab, number> = {
   students: 2,
 }
 
-const VIEW_ORDER: Record<CalendarViewMode, number> = {
-  day: 0,
-  week: 1,
-  month: 2,
-}
-
 interface ActiveAlarmBanner {
   id: string
   kind: 'class' | 'tuition'
@@ -167,15 +178,8 @@ export function App() {
     setActiveTab(next)
   }
 
-  const switchCalendarView = (next: CalendarViewMode) => {
-    if (next === calendarView) return
-    setNavDirection(VIEW_ORDER[next] > VIEW_ORDER[calendarView] ? 'right' : 'left')
-    setCalendarView(next)
-  }
-
   const [todayISO] = useState(() => formatDateISO(new Date()))
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
-  const [navDirection, setNavDirection] = useState<'left' | 'right' | 'none'>('none')
   const [filters, setFilters] = useState<CalendarFilters>(EMPTY_FILTERS)
 
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
@@ -192,6 +196,20 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
+  const [cloudOpen, setCloudOpen] = useState(false)
+
+  const [cloudConfig, setCloudConfig] = useState<CloudSyncConfig | null>(() => loadCloudConfig())
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    loadCloudConfig() ? 'idle' : 'disconnected',
+  )
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const skipNextAutoPushRef = useRef(true)
+  const pushDebounceRef = useRef<number | null>(null)
+  const stateRef = useRef(state)
+
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
 
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarmBanner | null>(null)
   const [tuitionBannerDismissed, setTuitionBannerDismissed] = useState(false)
@@ -210,14 +228,14 @@ export function App() {
     )
   })
 
-  const showToast = (message: string, undoAction?: () => void) => {
+  const showToast = useCallback((message: string, undoAction?: () => void) => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
     setToast({ message, undoAction })
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null)
       toastTimerRef.current = null
     }, undoAction ? 5500 : 2500)
-  }
+  }, [])
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -241,7 +259,163 @@ export function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [state])
+
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false
+      return
+    }
+
+    const nowIso = new Date().toISOString()
+    setLocalUpdatedAt(nowIso)
+
+    if (!cloudConfig || !cloudConfig.autoSync) return
+    if (pushDebounceRef.current) window.clearTimeout(pushDebounceRef.current)
+    pushDebounceRef.current = window.setTimeout(() => {
+      setSyncStatus('syncing')
+      setSyncError(null)
+      pushToCloudGist(cloudConfig.token, cloudConfig.gistId, stateRef.current, nowIso)
+        .then(() => {
+          const updated: CloudSyncConfig = { ...cloudConfig, lastSyncedAt: nowIso }
+          saveCloudConfig(updated)
+          setCloudConfig(updated)
+          setSyncStatus('synced')
+        })
+        .catch((err) => {
+          setSyncStatus('error')
+          setSyncError(err instanceof Error ? err.message : 'Lỗi đồng bộ Cloud')
+        })
+    }, 1400)
+  }, [state, cloudConfig])
+
+  const pullLatestIfNewer = useCallback(
+    async (cfg: CloudSyncConfig, force = false) => {
+      setSyncStatus('syncing')
+      setSyncError(null)
+      try {
+        const envelope = await pullFromCloudGist(cfg.token, cfg.gistId)
+        const nowIso = new Date().toISOString()
+        const updatedCfg: CloudSyncConfig = { ...cfg, lastSyncedAt: nowIso }
+        saveCloudConfig(updatedCfg)
+        setCloudConfig(updatedCfg)
+
+        if (envelope) {
+          const localUpdated = getLocalUpdatedAt()
+          if (force || !localUpdated || envelope.updatedAt > localUpdated) {
+            skipNextAutoPushRef.current = true
+            setLocalUpdatedAt(envelope.updatedAt)
+            setState(envelope.state)
+            showToast('Đã đồng bộ dữ liệu mới nhất từ Cloud')
+          }
+        }
+        setSyncStatus('synced')
+      } catch (err) {
+        setSyncStatus('error')
+        setSyncError(err instanceof Error ? err.message : 'Không thể tải từ Cloud')
+      }
+    },
+    [showToast],
+  )
+
+  useEffect(() => {
+    const paired = parsePairingHashFromUrl()
+    if (paired) {
+      connectGitHubGist(paired.token, stateRef.current, paired.gistId)
+        .then(({ config: connected, remoteEnvelope }) => {
+          saveCloudConfig(connected)
+          setCloudConfig(connected)
+          if (remoteEnvelope) {
+            skipNextAutoPushRef.current = true
+            setLocalUpdatedAt(remoteEnvelope.updatedAt)
+            setState(remoteEnvelope.state)
+          }
+          setSyncStatus('synced')
+          showToast(`Đã ghép nối Cloud @${connected.username || 'github'}!`)
+        })
+        .catch((err) => {
+          setSyncStatus('error')
+          setSyncError(err instanceof Error ? err.message : 'Ghép nối thất bại')
+        })
+      return
+    }
+
+    const existing = loadCloudConfig()
+    if (existing && existing.autoSync) {
+      const timer = window.setTimeout(() => {
+        void pullLatestIfNewer(existing, false)
+      }, 0)
+      return () => window.clearTimeout(timer)
+    }
+  }, [pullLatestIfNewer, showToast])
+
+  useEffect(() => {
+    if (!cloudConfig || !cloudConfig.autoSync) return
+    const onFocus = () => {
+      void pullLatestIfNewer(cloudConfig, false)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [cloudConfig, pullLatestIfNewer])
+
+  const handleConnectCloud = async (token: string, manualGistId?: string) => {
+    const { config: connected, remoteEnvelope, createdNew } = await connectGitHubGist(
+      token,
+      stateRef.current,
+      manualGistId,
+    )
+    saveCloudConfig(connected)
+    setCloudConfig(connected)
+    setSyncError(null)
+    if (!createdNew && remoteEnvelope) {
+      skipNextAutoPushRef.current = true
+      setLocalUpdatedAt(remoteEnvelope.updatedAt)
+      setState(remoteEnvelope.state)
+      showToast(`Đã kết nối @${connected.username} & tải dữ liệu từ Cloud!`)
+    } else {
+      setLocalUpdatedAt(connected.lastSyncedAt || new Date().toISOString())
+      showToast(`Đã tạo Private Cloud DB trên @${connected.username}!`)
+    }
+    setSyncStatus('synced')
+  }
+
+  const handlePullCloudNow = async () => {
+    if (!cloudConfig) return
+    await pullLatestIfNewer(cloudConfig, true)
+  }
+
+  const handlePushCloudNow = async () => {
+    if (!cloudConfig) return
+    setSyncStatus('syncing')
+    setSyncError(null)
+    try {
+      const nowIso = new Date().toISOString()
+      await pushToCloudGist(cloudConfig.token, cloudConfig.gistId, stateRef.current, nowIso)
+      setLocalUpdatedAt(nowIso)
+      const updatedCfg: CloudSyncConfig = { ...cloudConfig, lastSyncedAt: nowIso }
+      saveCloudConfig(updatedCfg)
+      setCloudConfig(updatedCfg)
+      setSyncStatus('synced')
+      showToast('Đã đẩy dữ liệu mới nhất lên Cloud!')
+    } catch (err) {
+      setSyncStatus('error')
+      setSyncError(err instanceof Error ? err.message : 'Đẩy lên Cloud thất bại')
+    }
+  }
+
+  const handleToggleAutoSync = (enabled: boolean) => {
+    if (!cloudConfig) return
+    const updated = { ...cloudConfig, autoSync: enabled }
+    saveCloudConfig(updated)
+    setCloudConfig(updated)
+  }
+
+  const handleDisconnectCloud = () => {
+    if (pushDebounceRef.current) window.clearTimeout(pushDebounceRef.current)
+    clearCloudConfig()
+    setCloudConfig(null)
+    setSyncStatus('disconnected')
+    setSyncError(null)
+    showToast('Đã ngắt kết nối Cloud trên máy này')
+  }
 
   const studentsMap = useMemo(
     () => new Map(state.students.map((st) => [st.id, st])),
@@ -372,17 +546,7 @@ export function App() {
     [state.sessions, studentsMap, filters],
   )
 
-  const handleSelectDateWithDirection = (next: Date) => {
-    const nextIso = formatDateISO(next)
-    const currIso = formatDateISO(cursorDate)
-    if (nextIso > currIso) setNavDirection('right')
-    else if (nextIso < currIso) setNavDirection('left')
-    else setNavDirection('none')
-    setCursorDate(next)
-  }
-
   const handlePrevPeriod = () => {
-    setNavDirection('left')
     if (calendarView === 'day') {
       setCursorDate((d) => addDays(d, -1))
     } else if (calendarView === 'week') {
@@ -393,7 +557,6 @@ export function App() {
   }
 
   const handleNextPeriod = () => {
-    setNavDirection('right')
     if (calendarView === 'day') {
       setCursorDate((d) => addDays(d, 1))
     } else if (calendarView === 'week') {
@@ -802,6 +965,33 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => setCloudOpen(true)}
+              className={`relative p-2 rounded-xl transition cursor-pointer ${
+                syncStatus === 'error'
+                  ? 'text-rose-600 bg-rose-50'
+                  : cloudConfig
+                    ? 'text-emerald-600 hover:bg-emerald-50'
+                    : 'text-slate-500 hover:text-indigo-600 hover:bg-indigo-50'
+              }`}
+              title={
+                cloudConfig
+                  ? `Cloud DB: @${cloudConfig.username || 'github'} (${syncStatus})`
+                  : 'Kết nối Cloud DB (Private GitHub Gist)'
+              }
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="w-5 h-5 animate-spin text-indigo-600" />
+              ) : syncStatus === 'error' ? (
+                <CloudOff className="w-5 h-5" />
+              ) : (
+                <Cloud className="w-5 h-5" />
+              )}
+              {cloudConfig && syncStatus !== 'error' && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 absolute top-1.5 right-1.5 ring-2 ring-white" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setNotifOpen(true)}
               className="relative p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
               title="Thông báo & Tiếng chuông"
@@ -947,8 +1137,8 @@ export function App() {
               <div className="flex items-center gap-1 min-w-0">
                 <button
                   type="button"
-                  onClick={() => handleSelectDateWithDirection(new Date())}
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 active:scale-95 transition cursor-pointer shrink-0"
+                  onClick={() => setCursorDate(new Date())}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
                 >
                   Hôm nay
                 </button>
@@ -982,7 +1172,7 @@ export function App() {
                     onChange={(e) => {
                       if (!e.target.value) return
                       const [y, m, d] = e.target.value.split('-').map(Number)
-                      handleSelectDateWithDirection(new Date(y, m - 1, d))
+                      setCursorDate(new Date(y, m - 1, d))
                     }}
                     className="absolute inset-0 opacity-0 cursor-pointer"
                     title="Chạm để chọn ngày bất kỳ"
@@ -990,14 +1180,7 @@ export function App() {
                 </label>
               </div>
 
-              <div className="relative grid grid-cols-3 bg-slate-200/75 p-0.5 rounded-xl shrink-0">
-                <div
-                  aria-hidden="true"
-                  style={{
-                    transform: `translateX(${VIEW_ORDER[calendarView] * 100}%)`,
-                  }}
-                  className="absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] bg-white rounded-lg shadow-xs transition-transform duration-250 ease-out pointer-events-none"
-                />
+              <div className="inline-flex items-center bg-slate-200/75 p-0.5 rounded-xl shrink-0">
                 {(
                   [
                     { key: 'day', label: 'Ngày' },
@@ -1008,9 +1191,11 @@ export function App() {
                   <button
                     key={v.key}
                     type="button"
-                    onClick={() => switchCalendarView(v.key)}
-                    className={`relative z-10 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer ${
-                      calendarView === v.key ? 'text-indigo-700' : 'text-slate-600'
+                    onClick={() => setCalendarView(v.key)}
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                      calendarView === v.key
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600'
                     }`}
                   >
                     {v.label}
@@ -1032,8 +1217,7 @@ export function App() {
             {calendarView === 'day' && (
               <CalendarDayView
                 selectedDate={cursorDate}
-                onSelectDate={handleSelectDateWithDirection}
-                slideDirection={navDirection}
+                onSelectDate={setCursorDate}
                 sessions={filteredSessions}
                 studentsMap={studentsMap}
                 todayISO={todayISO}
@@ -1043,48 +1227,26 @@ export function App() {
             )}
 
             {calendarView === 'week' && (
-              <div
-                key={`week-${formatDateISO(weekStart)}`}
-                className={
-                  navDirection === 'right'
-                    ? 'animate-slide-right'
-                    : navDirection === 'left'
-                      ? 'animate-slide-left'
-                      : 'animate-tab-enter'
-                }
-              >
-                <CalendarWeekView
-                  weekStart={weekStart}
-                  sessions={filteredSessions}
-                  studentsMap={studentsMap}
-                  todayISO={todayISO}
-                  onSlotClick={handleOpenAddSession}
-                  onSessionClick={handleOpenEditSession}
-                />
-              </div>
+              <CalendarWeekView
+                weekStart={weekStart}
+                sessions={filteredSessions}
+                studentsMap={studentsMap}
+                todayISO={todayISO}
+                onSlotClick={handleOpenAddSession}
+                onSessionClick={handleOpenEditSession}
+              />
             )}
 
             {calendarView === 'month' && (
-              <div
-                key={`month-${currentYear}-${currentMonth}`}
-                className={
-                  navDirection === 'right'
-                    ? 'animate-slide-right'
-                    : navDirection === 'left'
-                      ? 'animate-slide-left'
-                      : 'animate-tab-enter'
-                }
-              >
-                <CalendarMonthView
-                  year={currentYear}
-                  month={currentMonth}
-                  sessions={filteredSessions}
-                  studentsMap={studentsMap}
-                  todayISO={todayISO}
-                  onAddForDate={(dateISO) => handleOpenAddSession(dateISO, 17 * 60 + 30)}
-                  onSessionClick={handleOpenEditSession}
-                />
-              </div>
+              <CalendarMonthView
+                year={currentYear}
+                month={currentMonth}
+                sessions={filteredSessions}
+                studentsMap={studentsMap}
+                todayISO={todayISO}
+                onAddForDate={(dateISO) => handleOpenAddSession(dateISO, 17 * 60 + 30)}
+                onSessionClick={handleOpenEditSession}
+              />
             )}
 
             <button
@@ -1285,6 +1447,19 @@ export function App() {
           })
         }
         onClose={() => setNotifOpen(false)}
+      />
+
+      <CloudSyncModal
+        isOpen={cloudOpen}
+        config={cloudConfig}
+        syncStatus={syncStatus}
+        syncError={syncError}
+        onConnect={handleConnectCloud}
+        onPullNow={handlePullCloudNow}
+        onPushNow={handlePushCloudNow}
+        onToggleAutoSync={handleToggleAutoSync}
+        onDisconnect={handleDisconnectCloud}
+        onClose={() => setCloudOpen(false)}
       />
     </div>
   )
