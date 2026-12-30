@@ -101,12 +101,31 @@ export function normalizeAppState(partial: Partial<AppState> | null | undefined)
   }
 }
 
-function ghHeaders(token: string): HeadersInit {
+function ghHeaders(token: string, extra?: Record<string, string>): HeadersInit {
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token.trim()}`,
     'Content-Type': 'application/json',
+    ...extra,
   }
+}
+
+async function formatGitHubError(res: Response, actionLabel: string): Promise<string> {
+  let detail = ''
+  try {
+    const body = (await res.json()) as { message?: string }
+    if (body?.message) detail = body.message
+  } catch {
+    // Ignore non-JSON body
+  }
+  if (res.status === 403) {
+    const lower = detail.toLowerCase()
+    if (lower.includes('rate limit') || lower.includes('secondary')) {
+      return `${actionLabel}: GitHub tạm giới hạn tốc độ (403). Đợi khoảng 1–2 phút rồi thử lại.`
+    }
+    return `${actionLabel}: Bị từ chối quyền (403 — ${detail || 'kiểm tra lại quyền gist của Token'}).`
+  }
+  return `${actionLabel} (HTTP ${res.status}${detail ? `: ${detail}` : ''}).`
 }
 
 interface GitHubGistFile {
@@ -264,16 +283,22 @@ export async function connectGitHubGist(
 export async function pullFromCloudGist(
   token: string,
   gistId: string,
-): Promise<CloudEnvelope | null> {
+  etag?: string,
+): Promise<{ notModified: true; etag?: string } | { notModified: false; envelope: CloudEnvelope | null; etag?: string }> {
   const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-    headers: ghHeaders(token),
+    headers: ghHeaders(token, etag ? { 'If-None-Match': etag } : undefined),
     cache: 'no-store',
   })
-  if (!res.ok) {
-    throw new Error(`Không thể tải dữ liệu Cloud (HTTP ${res.status}).`)
+  if (res.status === 304) {
+    return { notModified: true, etag }
   }
+  if (!res.ok) {
+    throw new Error(await formatGitHubError(res, 'Không thể tải dữ liệu Cloud'))
+  }
+  const nextEtag = res.headers.get('etag') || undefined
   const gist = (await res.json()) as GitHubGistResponse
-  return extractEnvelopeFromGist(gist)
+  const envelope = await extractEnvelopeFromGist(gist)
+  return { notModified: false, envelope, etag: nextEtag }
 }
 
 export async function pushToCloudGist(
@@ -281,7 +306,7 @@ export async function pushToCloudGist(
   gistId: string,
   state: AppState,
   updatedAt: string,
-): Promise<void> {
+): Promise<string | undefined> {
   const envelope: CloudEnvelope = {
     version: 1,
     updatedAt,
@@ -299,8 +324,9 @@ export async function pushToCloudGist(
     }),
   })
   if (!res.ok) {
-    throw new Error(`Không thể đồng bộ lên Cloud (HTTP ${res.status}).`)
+    throw new Error(await formatGitHubError(res, 'Không thể đồng bộ lên Cloud'))
   }
+  return res.headers.get('etag') || undefined
 }
 
 export type PairingMode = 'push' | 'pull'

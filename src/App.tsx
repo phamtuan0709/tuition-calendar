@@ -207,10 +207,17 @@ export function App() {
   const skipNextAutoPushRef = useRef(true)
   const pushDebounceRef = useRef<number | null>(null)
   const stateRef = useRef(state)
+  const cloudConfigRef = useRef(cloudConfig)
+  const lastSyncedJsonRef = useRef<string>(JSON.stringify(state))
+  const lastEtagRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     stateRef.current = state
   }, [state])
+
+  useEffect(() => {
+    cloudConfigRef.current = cloudConfig
+  }, [cloudConfig])
 
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarmBanner | null>(null)
   const [tuitionBannerDismissed, setTuitionBannerDismissed] = useState(false)
@@ -255,28 +262,42 @@ export function App() {
   }, [state.template.appName, state.template.appIconDataUrl])
 
   useEffect(() => {
+    const serialized = JSON.stringify(state)
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      localStorage.setItem(STORAGE_KEY, serialized)
     } catch {
       // Ignore storage quota errors
     }
 
     if (skipNextAutoPushRef.current) {
       skipNextAutoPushRef.current = false
+      lastSyncedJsonRef.current = serialized
+      return
+    }
+
+    if (serialized === lastSyncedJsonRef.current) {
       return
     }
 
     const nowIso = new Date().toISOString()
     setLocalUpdatedAt(nowIso)
 
-    if (!cloudConfig || !cloudConfig.autoSync) return
+    const cfg = cloudConfigRef.current
+    if (!cfg || !cfg.autoSync) return
     if (pushDebounceRef.current) window.clearTimeout(pushDebounceRef.current)
     pushDebounceRef.current = window.setTimeout(() => {
+      const latestCfg = cloudConfigRef.current
+      if (!latestCfg || !latestCfg.autoSync) return
+      const payloadJson = JSON.stringify(stateRef.current)
+      if (payloadJson === lastSyncedJsonRef.current) return
+
       setSyncStatus('syncing')
       setSyncError(null)
-      pushToCloudGist(cloudConfig.token, cloudConfig.gistId, stateRef.current, nowIso)
-        .then(() => {
-          const updated: CloudSyncConfig = { ...cloudConfig, lastSyncedAt: nowIso }
+      pushToCloudGist(latestCfg.token, latestCfg.gistId, stateRef.current, nowIso)
+        .then((etag) => {
+          lastSyncedJsonRef.current = payloadJson
+          if (etag) lastEtagRef.current = etag
+          const updated: CloudSyncConfig = { ...latestCfg, lastSyncedAt: nowIso }
           saveCloudConfig(updated)
           setCloudConfig(updated)
           setSyncStatus('synced')
@@ -285,27 +306,38 @@ export function App() {
           setSyncStatus('error')
           setSyncError(err instanceof Error ? err.message : 'Lỗi đồng bộ Cloud')
         })
-    }, 1400)
-  }, [state, cloudConfig])
+    }, 2500)
+  }, [state])
 
   const pullLatestIfNewer = useCallback(
     async (cfg: CloudSyncConfig, force = false) => {
       setSyncStatus('syncing')
       setSyncError(null)
       try {
-        const envelope = await pullFromCloudGist(cfg.token, cfg.gistId)
+        const result = await pullFromCloudGist(
+          cfg.token,
+          cfg.gistId,
+          force ? undefined : lastEtagRef.current,
+        )
         const nowIso = new Date().toISOString()
-        const updatedCfg: CloudSyncConfig = { ...cfg, lastSyncedAt: nowIso }
+        const latestCfg = cloudConfigRef.current ?? cfg
+        const updatedCfg: CloudSyncConfig = { ...latestCfg, lastSyncedAt: nowIso }
         saveCloudConfig(updatedCfg)
         setCloudConfig(updatedCfg)
 
-        if (envelope) {
-          const localUpdated = getLocalUpdatedAt()
-          if (force || !localUpdated || envelope.updatedAt > localUpdated) {
-            skipNextAutoPushRef.current = true
-            setLocalUpdatedAt(envelope.updatedAt)
-            setState(envelope.state)
-            showToast('Đã đồng bộ dữ liệu mới nhất từ Cloud')
+        if (!result.notModified) {
+          if (result.etag) lastEtagRef.current = result.etag
+          const envelope = result.envelope
+          if (envelope) {
+            const localUpdated = getLocalUpdatedAt()
+            if (force || !localUpdated || envelope.updatedAt > localUpdated) {
+              const remoteJson = JSON.stringify(envelope.state)
+              lastSyncedJsonRef.current = remoteJson
+              skipNextAutoPushRef.current = true
+              setLocalUpdatedAt(envelope.updatedAt)
+              setState(envelope.state)
+              showToast('Đã đồng bộ dữ liệu mới nhất từ Cloud')
+            }
           }
         }
         setSyncStatus('synced')
@@ -324,7 +356,14 @@ export function App() {
         .then(async ({ config: connected, remoteEnvelope }) => {
           if (paired.mode === 'push') {
             const nowIso = new Date().toISOString()
-            await pushToCloudGist(connected.token, connected.gistId, stateRef.current, nowIso)
+            const etag = await pushToCloudGist(
+              connected.token,
+              connected.gistId,
+              stateRef.current,
+              nowIso,
+            )
+            lastSyncedJsonRef.current = JSON.stringify(stateRef.current)
+            if (etag) lastEtagRef.current = etag
             const finalCfg: CloudSyncConfig = { ...connected, lastSyncedAt: nowIso }
             saveCloudConfig(finalCfg)
             setCloudConfig(finalCfg)
@@ -335,6 +374,7 @@ export function App() {
             saveCloudConfig(connected)
             setCloudConfig(connected)
             if (remoteEnvelope) {
+              lastSyncedJsonRef.current = JSON.stringify(remoteEnvelope.state)
               skipNextAutoPushRef.current = true
               setLocalUpdatedAt(remoteEnvelope.updatedAt)
               setState(remoteEnvelope.state)
@@ -359,25 +399,31 @@ export function App() {
     }
   }, [pullLatestIfNewer, showToast])
 
+  const cloudToken = cloudConfig?.token
+  const cloudGistId = cloudConfig?.gistId
+  const cloudAutoSync = cloudConfig?.autoSync ?? false
+
   useEffect(() => {
-    if (!cloudConfig || !cloudConfig.autoSync) return
+    if (!cloudToken || !cloudGistId || !cloudAutoSync) return
     const pullIfVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void pullLatestIfNewer(cloudConfig, false)
+      const cfg = cloudConfigRef.current
+      if (cfg && document.visibilityState === 'visible') {
+        void pullLatestIfNewer(cfg, false)
       }
     }
     const onFocus = () => {
-      void pullLatestIfNewer(cloudConfig, false)
+      const cfg = cloudConfigRef.current
+      if (cfg) void pullLatestIfNewer(cfg, false)
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', pullIfVisible)
-    const pollId = window.setInterval(pullIfVisible, 30_000)
+    const pollId = window.setInterval(pullIfVisible, 60_000)
     return () => {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', pullIfVisible)
       window.clearInterval(pollId)
     }
-  }, [cloudConfig, pullLatestIfNewer])
+  }, [cloudToken, cloudGistId, cloudAutoSync, pullLatestIfNewer])
 
   const handleConnectCloud = async (
     token: string,
@@ -390,9 +436,17 @@ export function App() {
       manualGistId,
     )
     setSyncError(null)
+    lastEtagRef.current = undefined
     if (!createdNew && initialDirection === 'push') {
       const nowIso = new Date().toISOString()
-      await pushToCloudGist(connected.token, connected.gistId, stateRef.current, nowIso)
+      const etag = await pushToCloudGist(
+        connected.token,
+        connected.gistId,
+        stateRef.current,
+        nowIso,
+      )
+      lastSyncedJsonRef.current = JSON.stringify(stateRef.current)
+      if (etag) lastEtagRef.current = etag
       const finalCfg: CloudSyncConfig = { ...connected, lastSyncedAt: nowIso }
       saveCloudConfig(finalCfg)
       setCloudConfig(finalCfg)
@@ -401,6 +455,7 @@ export function App() {
     } else if (!createdNew && remoteEnvelope) {
       saveCloudConfig(connected)
       setCloudConfig(connected)
+      lastSyncedJsonRef.current = JSON.stringify(remoteEnvelope.state)
       skipNextAutoPushRef.current = true
       setLocalUpdatedAt(remoteEnvelope.updatedAt)
       setState(remoteEnvelope.state)
@@ -408,6 +463,7 @@ export function App() {
     } else {
       saveCloudConfig(connected)
       setCloudConfig(connected)
+      lastSyncedJsonRef.current = JSON.stringify(stateRef.current)
       setLocalUpdatedAt(connected.lastSyncedAt || new Date().toISOString())
       showToast(`Đã tạo Private Cloud DB trên @${connected.username}!`)
     }
@@ -425,7 +481,15 @@ export function App() {
     setSyncError(null)
     try {
       const nowIso = new Date().toISOString()
-      await pushToCloudGist(cloudConfig.token, cloudConfig.gistId, stateRef.current, nowIso)
+      const payloadJson = JSON.stringify(stateRef.current)
+      const etag = await pushToCloudGist(
+        cloudConfig.token,
+        cloudConfig.gistId,
+        stateRef.current,
+        nowIso,
+      )
+      lastSyncedJsonRef.current = payloadJson
+      if (etag) lastEtagRef.current = etag
       setLocalUpdatedAt(nowIso)
       const updatedCfg: CloudSyncConfig = { ...cloudConfig, lastSyncedAt: nowIso }
       saveCloudConfig(updatedCfg)
