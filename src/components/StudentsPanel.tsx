@@ -801,10 +801,13 @@ export function StudentsPanel({
           onClick={() => setShowStudentModal(false)}
         >
           <div
-            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 shrink-0">
               <h3 className="text-base font-bold text-slate-900">
                 {editingStudent ? 'Sửa học sinh' : 'Thêm học sinh'}
               </h3>
@@ -817,7 +820,11 @@ export function StudentsPanel({
               </button>
             </div>
 
-            <form onSubmit={handleSubmitStudent} className="p-5 overflow-y-auto space-y-4">
+            <form
+              id="student-modal-form"
+              onSubmit={handleSubmitStudent}
+              className="flex-1 p-5 overflow-y-auto space-y-4"
+            >
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -977,23 +984,24 @@ export function StudentsPanel({
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
                 />
               </div>
-
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowStudentModal(false)}
-                  className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
-                >
-                  {editingStudent ? 'Lưu thay đổi' : 'Thêm học sinh'}
-                </button>
-              </div>
             </form>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex gap-2.5 shrink-0 safe-bottom-nav">
+              <button
+                type="button"
+                onClick={() => setShowStudentModal(false)}
+                className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                form="student-modal-form"
+                className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
+              >
+                {editingStudent ? 'Lưu thay đổi' : 'Thêm học sinh'}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1004,10 +1012,13 @@ export function StudentsPanel({
           onClick={() => setShowPmModal(false)}
         >
           <div
-            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+            <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 shrink-0">
               <h3 className="text-base font-bold text-slate-900">
                 {editingPm ? 'Sửa phương thức thanh toán' : 'Thêm Ảnh QR / Số tài khoản'}
               </h3>
@@ -1020,7 +1031,11 @@ export function StudentsPanel({
               </button>
             </div>
 
-            <form onSubmit={handleSubmitPm} className="p-5 overflow-y-auto space-y-4">
+            <form
+              id="pm-modal-form"
+              onSubmit={handleSubmitPm}
+              className="flex-1 p-5 overflow-y-auto space-y-4"
+            >
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
                 <button
                   type="button"
@@ -1149,23 +1164,24 @@ export function StudentsPanel({
                   </div>
                 </div>
               )}
-
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPmModal(false)}
-                  className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
-                >
-                  {editingPm ? 'Lưu thay đổi' : 'Lưu lại'}
-                </button>
-              </div>
             </form>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex gap-2.5 shrink-0 safe-bottom-nav">
+              <button
+                type="button"
+                onClick={() => setShowPmModal(false)}
+                className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                form="pm-modal-form"
+                className="flex-1 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
+              >
+                {editingPm ? 'Lưu thay đổi' : 'Lưu lại'}
+              </button>
+            </div>
           </div>
         </div>
       )}

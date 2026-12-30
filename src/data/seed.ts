@@ -1,10 +1,23 @@
 import type {
   AppState,
   LessonSession,
+  NotificationSettings,
   PaymentMethodProfile,
   Student,
   TemplateConfig,
 } from '../types'
+
+export const DEFAULT_NOTIFICATIONS: NotificationSettings = {
+  enabled: true,
+  minutesBefore: 0,
+  ringtone: 'chime',
+  volume: 0.85,
+  repeatCount: 2,
+  vibrate: true,
+  tuitionReminderEnabled: true,
+  tuitionReminderDays: [29, 30, 31],
+  tuitionReminderHour: 9,
+}
 
 export const DEFAULT_TEMPLATE: TemplateConfig = {
   appName: 'Lớp Học Số',
@@ -95,6 +108,7 @@ export const SEED_SESSIONS: LessonSession[] = [
   { id: 's-phuc-19', studentId: 'st-phuc', date: '2026-12-19', startMinute: 14 * 60, durationMinutes: 180, units: 2, status: 'normal', location: 'Cơ sở Hồ Đắc Di', note: 'Học gộp 2 ca' },
   { id: 's-phuc-24', studentId: 'st-phuc', date: '2026-12-24', startMinute: 17 * 60, durationMinutes: 180, units: 2, status: 'normal', location: 'Cơ sở Hồ Đắc Di', note: 'Học gộp 2 ca' },
   { id: 's-phuc-26', studentId: 'st-phuc', date: '2026-12-26', startMinute: 14 * 60, durationMinutes: 180, units: 2, status: 'normal', location: 'Cơ sở Hồ Đắc Di', note: 'Học gộp 2 ca' },
+  { id: 's-phuc-31', studentId: 'st-phuc', date: '2026-12-31', startMinute: 17 * 60, durationMinutes: 180, units: 2, status: 'normal', location: 'Cơ sở Hồ Đắc Di', note: 'Học gộp 2 ca' },
 
   { id: 's-hoa-02', studentId: 'st-quynh-hoa', date: '2026-12-02', startMinute: 19 * 60 + 30, durationMinutes: 90, units: 1, status: 'normal', location: 'Cơ sở Hồ Đắc Di' },
   { id: 's-hoa-07', studentId: 'st-quynh-hoa', date: '2026-12-07', startMinute: 19 * 60 + 30, durationMinutes: 90, units: 1, status: 'normal', location: 'Cơ sở Hồ Đắc Di' },
@@ -123,5 +137,6 @@ export const SEED_APP_STATE: AppState = {
   subjects: DEFAULT_SUBJECTS,
   paymentMethods: DEFAULT_PAYMENT_METHODS,
   template: DEFAULT_TEMPLATE,
+  notifications: DEFAULT_NOTIFICATIONS,
   payments: {},
 }

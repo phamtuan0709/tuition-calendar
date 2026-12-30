@@ -1,5 +1,5 @@
 import { MapPin, Video } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LessonSession, Student } from '../types'
 import { getSessionTone } from '../utils/colors'
 import {
@@ -84,6 +84,20 @@ export function CalendarWeekView({
   onSlotClick,
   onSessionClick,
 }: CalendarWeekViewProps) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [nowMinute, setNowMinute] = useState(() => {
+    const now = new Date()
+    return now.getHours() * 60 + now.getMinutes()
+  })
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = new Date()
+      setNowMinute(now.getHours() * 60 + now.getMinutes())
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const weekDays = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
     [weekStart],
@@ -108,7 +122,28 @@ export function CalendarWeekView({
     return map
   }, [weekDays, sessions])
 
+  const weekStartISO = formatDateISO(weekStart)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    let earliest: number | null = null
+    for (const list of sessionsByDay.values()) {
+      for (const item of list) {
+        if (earliest === null || item.session.startMinute < earliest) {
+          earliest = item.session.startMinute
+        }
+      }
+    }
+    const targetMin =
+      earliest !== null ? Math.max(CALENDAR_START_MINUTE, earliest - 60) : 13 * 60 + 30
+    const targetTop = ((targetMin - CALENDAR_START_MINUTE) / SLOT_MINUTES) * SLOT_HEIGHT
+    el.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+  }, [weekStartISO, sessionsByDay])
+
   const totalGridHeight = TOTAL_SLOTS * SLOT_HEIGHT
+  const showNowLineInRange =
+    nowMinute >= CALENDAR_START_MINUTE && nowMinute <= CALENDAR_END_MINUTE
+  const nowTopPx = ((nowMinute - CALENDAR_START_MINUTE) / SLOT_MINUTES) * SLOT_HEIGHT
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex flex-col">
@@ -165,7 +200,7 @@ export function CalendarWeekView({
             })}
           </div>
 
-          <div className="max-h-[68vh] overflow-y-auto calendar-scroll">
+          <div ref={scrollRef} className="max-h-[68vh] overflow-y-auto calendar-scroll pb-10">
             <div
               className="grid grid-cols-[68px_repeat(7,minmax(0,1fr))] relative"
               style={{ height: `${totalGridHeight}px` }}
@@ -221,6 +256,16 @@ export function CalendarWeekView({
                         />
                       )
                     })}
+
+                    {isToday && showNowLineInRange && (
+                      <div
+                        style={{ top: `${nowTopPx}px` }}
+                        className="absolute inset-x-0 z-20 pointer-events-none flex items-center"
+                      >
+                        <span className="w-2 h-2 rounded-full bg-rose-500 -ml-1" />
+                        <div className="h-[2px] flex-1 bg-rose-500" />
+                      </div>
+                    )}
 
                     {positioned.map(({ session, col, totalCols }) => {
                       const student = studentsMap.get(session.studentId)

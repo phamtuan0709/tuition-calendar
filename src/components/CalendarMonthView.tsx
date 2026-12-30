@@ -26,10 +26,13 @@ export function CalendarMonthView({
   onSessionClick,
 }: CalendarMonthViewProps) {
   const days = useMemo(() => getMonthDaysGrid(year, month), [year, month])
-  const [selectedISO, setSelectedISO] = useState<string>(() => {
-    const prefix = `${year}-${String(month).padStart(2, '0')}-`
-    return todayISO.startsWith(prefix) ? todayISO : `${prefix}01`
-  })
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`
+  const [selectedByMonth, setSelectedByMonth] = useState<Record<string, string>>({})
+  const defaultISO = todayISO.startsWith(`${monthKey}-`) ? todayISO : `${monthKey}-01`
+  const selectedISO = selectedByMonth[monthKey] ?? defaultISO
+  const setSelectedISO = (iso: string) => {
+    setSelectedByMonth((prev) => ({ ...prev, [monthKey]: iso }))
+  }
 
   const sessionsByDate = useMemo(() => {
     const map = new Map<string, LessonSession[]>()

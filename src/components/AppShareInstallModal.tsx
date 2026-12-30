@@ -147,10 +147,13 @@ function AppShareInstallModalInner({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
+          <div className="w-10 h-1 rounded-full bg-slate-300" />
+        </div>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 shrink-0">
           <div className="flex items-center gap-2">
             <Smartphone className="w-5 h-5 text-indigo-600" />
             <h2 className="text-base font-bold text-slate-900">App điện thoại &amp; Chia sẻ</h2>
@@ -187,7 +190,7 @@ function AppShareInstallModalInner({
           </div>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-5 overflow-y-auto space-y-4 safe-bottom-nav">
           {tab === 'share' && (
             <>
               <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">

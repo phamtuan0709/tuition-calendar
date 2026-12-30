@@ -14,6 +14,19 @@ export type SessionStatus = 'normal' | 'makeup' | 'absent'
 export type SessionTypeFilter = 'normal_1' | 'double_2' | 'makeup' | 'absent'
 export type PaymentDisplayMode = 'zalo_only' | 'bank_text' | 'qr_image'
 export type QrSize = 'sm' | 'md' | 'lg'
+export type RingtoneId = 'chime' | 'bell' | 'digital' | 'melody' | 'silent'
+
+export interface NotificationSettings {
+  enabled: boolean
+  minutesBefore: number
+  ringtone: RingtoneId
+  volume: number
+  repeatCount: number
+  vibrate: boolean
+  tuitionReminderEnabled: boolean
+  tuitionReminderDays: number[]
+  tuitionReminderHour: number
+}
 
 export interface Student {
   id: string
@@ -40,6 +53,7 @@ export interface LessonSession {
   rateOverride?: number
   makeupForDate?: string
   note?: string
+  reminderMinutesOverride?: number | 'off'
 }
 
 export interface PaymentMethodProfile {
@@ -118,5 +132,6 @@ export interface AppState {
   subjects: string[]
   paymentMethods: PaymentMethodProfile[]
   template: TemplateConfig
+  notifications: NotificationSettings
   payments: Record<string, PaymentStatusRecord>
 }

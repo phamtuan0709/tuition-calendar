@@ -1,14 +1,20 @@
 import {
+  ArrowRight,
+  Bell,
+  BellRing,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Plus,
   Receipt,
+  RotateCcw,
   Settings,
   Share2,
   Users,
+  Wallet,
+  X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppShareInstallModal,
   type BeforeInstallPromptEvent,
@@ -17,12 +23,14 @@ import { CalendarDayView } from './components/CalendarDayView'
 import { CalendarMonthView } from './components/CalendarMonthView'
 import { CalendarWeekView } from './components/CalendarWeekView'
 import { FilterBar } from './components/FilterBar'
+import { NotificationModal } from './components/NotificationModal'
 import { SessionModal } from './components/SessionModal'
 import { SettingsModal } from './components/SettingsModal'
 import { SettlementPanel } from './components/SettlementPanel'
 import { StudentsPanel } from './components/StudentsPanel'
 import {
   DEFAULT_LOCATIONS,
+  DEFAULT_NOTIFICATIONS,
   DEFAULT_PAYMENT_METHODS,
   DEFAULT_SUBJECTS,
   DEFAULT_TEMPLATE,
@@ -32,33 +40,71 @@ import type {
   AppState,
   CalendarFilters,
   LessonSession,
+  NotificationSettings,
   PaymentMethodProfile,
   Student,
   TemplateConfig,
 } from './types'
+import {
+  dispatchSystemNotification,
+  getEffectiveReminderMinutes,
+  getSessionStartDate,
+  playRingtone,
+} from './utils/notifications'
 import { applyAppIdentityToDocument } from './utils/pwa'
 import {
   addDays,
   EMPTY_FILTERS,
+  formatCurrency,
   formatDateISO,
+  formatMinutes,
   getPaymentKey,
   getStartOfWeekMonday,
   matchesFilters,
+  summarizeStudentMonth,
 } from './utils/tuition'
 
 const STORAGE_KEY = 'tuition_calendar_state_v1'
+const DEC31_MIGRATION_KEY = 'tuition_calendar_dec31_seed_v1'
 
 function loadInitialState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return SEED_APP_STATE
+    if (!raw) {
+      localStorage.setItem(DEC31_MIGRATION_KEY, '1')
+      return SEED_APP_STATE
+    }
     const parsed = JSON.parse(raw) as Partial<AppState>
     if (!Array.isArray(parsed.students) || !Array.isArray(parsed.sessions) || !parsed.template) {
       return SEED_APP_STATE
     }
+    let sessions = parsed.sessions
+    if (!localStorage.getItem(DEC31_MIGRATION_KEY)) {
+      const hasPhucSeed = sessions.some((s) => s.id === 's-phuc-26')
+      const hasPhuc31 = sessions.some(
+        (s) => s.id === 's-phuc-31' || (s.studentId === 'st-phuc' && s.date === '2026-12-31'),
+      )
+      if (hasPhucSeed && !hasPhuc31) {
+        sessions = [
+          ...sessions,
+          {
+            id: 's-phuc-31',
+            studentId: 'st-phuc',
+            date: '2026-12-31',
+            startMinute: 17 * 60,
+            durationMinutes: 180,
+            units: 2,
+            status: 'normal',
+            location: 'Cơ sở Hồ Đắc Di',
+            note: 'Học gộp 2 ca',
+          },
+        ]
+      }
+      localStorage.setItem(DEC31_MIGRATION_KEY, '1')
+    }
     return {
       students: parsed.students,
-      sessions: parsed.sessions,
+      sessions,
       locations:
         Array.isArray(parsed.locations) && parsed.locations.length > 0
           ? parsed.locations
@@ -71,6 +117,7 @@ function loadInitialState(): AppState {
         ? parsed.paymentMethods
         : DEFAULT_PAYMENT_METHODS,
       template: { ...DEFAULT_TEMPLATE, ...parsed.template },
+      notifications: { ...DEFAULT_NOTIFICATIONS, ...(parsed.notifications ?? {}) },
       payments: parsed.payments ?? {},
     }
   } catch {
@@ -80,6 +127,19 @@ function loadInitialState(): AppState {
 
 type MainTab = 'calendar' | 'settlement' | 'students'
 type CalendarViewMode = 'day' | 'week' | 'month'
+
+interface ActiveAlarmBanner {
+  id: string
+  kind: 'class' | 'tuition'
+  title: string
+  subtitle: string
+  sessionId?: string
+}
+
+interface ToastState {
+  message: string
+  undoAction?: () => void
+}
 
 export function App() {
   const [state, setState] = useState<AppState>(loadInitialState)
@@ -105,6 +165,15 @@ export function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
+
+  const [activeAlarm, setActiveAlarm] = useState<ActiveAlarmBanner | null>(null)
+  const [tuitionBannerDismissed, setTuitionBannerDismissed] = useState(false)
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const firedAlertKeysRef = useRef<Set<string>>(new Set())
+  const snoozeMapRef = useRef<Map<string, number>>(new Map())
+
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null)
   const [isStandalone] = useState(() => {
@@ -114,6 +183,15 @@ export function App() {
       window.matchMedia('(display-mode: standalone)').matches || Boolean(nav.standalone)
     )
   })
+
+  const showToast = (message: string, undoAction?: () => void) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    setToast({ message, undoAction })
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, undoAction ? 5500 : 2500)
+  }
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -143,6 +221,117 @@ export function App() {
     () => new Map(state.students.map((st) => [st.id, st])),
     [state.students],
   )
+
+  const [todayYear, todayMonth, todayDayOfMonth] = useMemo(
+    () => todayISO.split('-').map(Number),
+    [todayISO],
+  )
+
+  const unpaidCurrentMonth = useMemo(() => {
+    const items = state.students
+      .map((st) => {
+        const sum = summarizeStudentMonth(st, state.sessions, todayYear, todayMonth)
+        const paid = Boolean(
+          state.payments[getPaymentKey(st.id, todayYear, todayMonth)]?.paid,
+        )
+        return { student: st, amount: sum.totalAmount, units: sum.totalUnits, paid }
+      })
+      .filter((x) => !x.paid && x.amount > 0)
+    const totalPending = items.reduce((acc, x) => acc + x.amount, 0)
+    return { items, totalPending }
+  }, [state.students, state.sessions, state.payments, todayYear, todayMonth])
+
+  const shouldShowTuitionHighlight =
+    state.notifications.tuitionReminderEnabled &&
+    !tuitionBannerDismissed &&
+    state.notifications.tuitionReminderDays.includes(todayDayOfMonth) &&
+    unpaidCurrentMonth.items.length > 0
+
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = new Date()
+      const nowMs = now.getTime()
+      const todayKey = formatDateISO(now)
+      const cfg = state.notifications
+
+      if (cfg.enabled) {
+        for (const s of state.sessions) {
+          if (s.date !== todayKey) continue
+          const remindMin = getEffectiveReminderMinutes(s, cfg)
+          if (remindMin === null) continue
+
+          const st = studentsMap.get(s.studentId)
+          if (!st) continue
+
+          const startMs = getSessionStartDate(s).getTime()
+          const snoozedUntil = snoozeMapRef.current.get(s.id)
+          const triggerMs = snoozedUntil ?? startMs - remindMin * 60_000
+          const fireKey = snoozedUntil
+            ? `${s.id}_snooze_${snoozedUntil}`
+            : `${s.id}_${s.date}_${s.startMinute}_${remindMin}`
+
+          if (
+            !firedAlertKeysRef.current.has(fireKey) &&
+            nowMs >= triggerMs &&
+            nowMs <= triggerMs + 90_000
+          ) {
+            firedAlertKeysRef.current.add(fireKey)
+            if (snoozedUntil) snoozeMapRef.current.delete(s.id)
+
+            const loc = s.location || st.defaultLocation || ''
+            const timeLabel = `${formatMinutes(s.startMinute)}–${formatMinutes(s.startMinute + s.durationMinutes)}`
+            const title =
+              remindMin === 0
+                ? `⏰ Đến giờ dạy: ${st.name}`
+                : `⏰ Sắp vào ca (${remindMin}p): ${st.name}`
+            const subtitle = `${timeLabel} • ${st.subject}${s.units >= 2 ? ` (${s.units} ca)` : ''}${loc ? ` • ${loc}` : ''}`
+
+            playRingtone(cfg.ringtone, cfg.volume, cfg.repeatCount, cfg.vibrate)
+            void dispatchSystemNotification(title, subtitle, fireKey, state.template.appIconDataUrl)
+            setActiveAlarm({ id: fireKey, kind: 'class', title, subtitle, sessionId: s.id })
+          }
+        }
+      }
+
+      if (
+        cfg.tuitionReminderEnabled &&
+        cfg.tuitionReminderDays.includes(now.getDate()) &&
+        unpaidCurrentMonth.items.length > 0
+      ) {
+        const tuitionKey = `tuition_${todayKey}_${cfg.tuitionReminderHour}`
+        const target = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          now.getDate(),
+          cfg.tuitionReminderHour,
+          0,
+          0,
+        ).getTime()
+        if (
+          !firedAlertKeysRef.current.has(tuitionKey) &&
+          nowMs >= target &&
+          nowMs <= target + 90_000
+        ) {
+          firedAlertKeysRef.current.add(tuitionKey)
+          const names = unpaidCurrentMonth.items.map((x) => x.student.name).join(', ')
+          const title = `💰 Nhắc thu học phí tháng ${now.getMonth() + 1}!`
+          const subtitle = `Còn ${unpaidCurrentMonth.items.length} HS chưa thu (${names}) • Tổng ${formatCurrency(unpaidCurrentMonth.totalPending)}đ`
+          playRingtone(cfg.ringtone, cfg.volume, cfg.repeatCount, cfg.vibrate)
+          void dispatchSystemNotification(
+            title,
+            subtitle,
+            tuitionKey,
+            state.template.appIconDataUrl,
+          )
+          setActiveAlarm({ id: tuitionKey, kind: 'tuition', title, subtitle })
+        }
+      }
+    }
+
+    checkReminders()
+    const timer = window.setInterval(checkReminders, 15_000)
+    return () => window.clearInterval(timer)
+  }, [state.sessions, state.notifications, state.template.appIconDataUrl, studentsMap, unpaidCurrentMonth])
 
   const weekStart = useMemo(() => getStartOfWeekMonday(cursorDate), [cursorDate])
   const weekEnd = useMemo(() => addDays(weekStart, 6), [weekStart])
@@ -195,6 +384,7 @@ export function App() {
     payload: Omit<LessonSession, 'id'>,
     existingId?: string,
   ) => {
+    const stName = studentsMap.get(payload.studentId)?.name ?? 'học sinh'
     setState((prev) => {
       if (existingId) {
         return {
@@ -207,23 +397,43 @@ export function App() {
       const id = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
       return { ...prev, sessions: [...prev.sessions, { ...payload, id }] }
     })
+    showToast(existingId ? `Đã cập nhật lịch của ${stName}` : `Đã thêm lịch cho ${stName}`)
   }
 
   const handleSaveBatchSessions = (batch: Omit<LessonSession, 'id'>[]) => {
-    setState((prev) => {
-      const created: LessonSession[] = batch.map((item, idx) => ({
-        ...item,
-        id: `s-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    const created: LessonSession[] = batch.map((item, idx) => ({
+      ...item,
+      id: `s-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    }))
+    const createdIds = new Set(created.map((c) => c.id))
+    setState((prev) => ({
+      ...prev,
+      sessions: [...prev.sessions, ...created],
+    }))
+    showToast(`Đã tạo ${created.length} buổi học`, () => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.filter((s) => !createdIds.has(s.id)),
       }))
-      return { ...prev, sessions: [...prev.sessions, ...created] }
     })
   }
 
   const handleDeleteSession = (sessionId: string) => {
+    const removed = state.sessions.find((s) => s.id === sessionId)
+    if (!removed) return
+    const stName = studentsMap.get(removed.studentId)?.name ?? 'buổi học'
     setState((prev) => ({
       ...prev,
       sessions: prev.sessions.filter((s) => s.id !== sessionId),
     }))
+    showToast(`Đã xóa buổi của ${stName}`, () => {
+      setState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.some((s) => s.id === removed.id)
+          ? prev.sessions
+          : [...prev.sessions, removed],
+      }))
+    })
   }
 
   const handleAddLocation = (loc: string) => {
@@ -250,6 +460,7 @@ export function App() {
         s.location === oldName ? { ...s, location: trimmed } : s,
       ),
     }))
+    showToast(`Đã đổi vị trí thành "${trimmed}"`)
   }
 
   const handleRemoveLocation = (loc: string) => {
@@ -257,6 +468,7 @@ export function App() {
       ...prev,
       locations: prev.locations.filter((x) => x !== loc),
     }))
+    showToast(`Đã xóa vị trí "${loc}"`, () => handleAddLocation(loc))
   }
 
   const handleAddSubject = (sub: string) => {
@@ -280,6 +492,7 @@ export function App() {
         st.subject === oldName ? { ...st, subject: trimmed } : st,
       ),
     }))
+    showToast(`Đã đổi môn thành "${trimmed}"`)
   }
 
   const handleRemoveSubject = (sub: string) => {
@@ -287,6 +500,7 @@ export function App() {
       ...prev,
       subjects: prev.subjects.filter((x) => x !== sub),
     }))
+    showToast(`Đã xóa môn "${sub}"`, () => handleAddSubject(sub))
   }
 
   const handleSavePaymentMethod = (
@@ -308,9 +522,12 @@ export function App() {
         paymentMethods: [...prev.paymentMethods, { ...payload, id }],
       }
     })
+    showToast(existingId ? 'Đã cập nhật QR/STK' : 'Đã thêm QR/STK')
   }
 
   const handleDeletePaymentMethod = (id: string) => {
+    const removed = state.paymentMethods.find((m) => m.id === id)
+    if (!removed) return
     setState((prev) => ({
       ...prev,
       paymentMethods: prev.paymentMethods.filter((m) => m.id !== id),
@@ -319,6 +536,12 @@ export function App() {
           ? { ...prev.template, defaultPaymentMethodId: undefined }
           : prev.template,
     }))
+    showToast(`Đã xóa "${removed.label}"`, () => {
+      setState((prev) => ({
+        ...prev,
+        paymentMethods: [...prev.paymentMethods, removed],
+      }))
+    })
   }
 
   const handleSetDefaultPaymentMethod = (pm: PaymentMethodProfile) => {
@@ -330,6 +553,7 @@ export function App() {
         defaultPaymentMethodId: pm.id,
       },
     }))
+    showToast(`Đã đặt "${pm.label}" làm mặc định`)
   }
 
   const handleQuickSaveQrProfile = (
@@ -368,14 +592,25 @@ export function App() {
       const id = `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       return { ...prev, students: [...prev.students, { ...payload, id }] }
     })
+    showToast(existingId ? `Đã sửa học sinh ${payload.name}` : `Đã thêm học sinh ${payload.name}`)
   }
 
   const handleDeleteStudent = (studentId: string) => {
+    const removedSt = state.students.find((s) => s.id === studentId)
+    if (!removedSt) return
+    const removedSessions = state.sessions.filter((s) => s.studentId === studentId)
     setState((prev) => ({
       ...prev,
       students: prev.students.filter((st) => st.id !== studentId),
       sessions: prev.sessions.filter((s) => s.studentId !== studentId),
     }))
+    showToast(`Đã xóa ${removedSt.name}`, () => {
+      setState((prev) => ({
+        ...prev,
+        students: [...prev.students, removedSt],
+        sessions: [...prev.sessions, ...removedSessions],
+      }))
+    })
   }
 
   const handleTogglePaid = (
@@ -385,25 +620,25 @@ export function App() {
     amount: number,
   ) => {
     const key = getPaymentKey(studentId, year, month)
-    setState((prev) => {
-      const nextPaid = !prev.payments[key]?.paid
-      return {
-        ...prev,
-        payments: {
-          ...prev.payments,
-          [key]: {
-            paid: nextPaid,
-            paidAt: nextPaid ? new Date().toISOString() : undefined,
-            amount,
-          },
+    const nextPaid = !state.payments[key]?.paid
+    setState((prev) => ({
+      ...prev,
+      payments: {
+        ...prev.payments,
+        [key]: {
+          paid: nextPaid,
+          paidAt: nextPaid ? new Date().toISOString() : undefined,
+          amount,
         },
-      }
-    })
+      },
+    }))
+    const stName = studentsMap.get(studentId)?.name ?? ''
+    showToast(nextPaid ? `Đã đánh dấu ${stName} đã đóng học phí` : `Chuyển ${stName} về chưa thu`)
   }
 
-  const handleOpenSettlementFor = (studentId?: string) => {
-    setSettlementYear(currentYear)
-    setSettlementMonth(currentMonth)
+  const handleOpenSettlementFor = (studentId?: string, year?: number, month?: number) => {
+    setSettlementYear(year ?? currentYear)
+    setSettlementMonth(month ?? currentMonth)
     if (studentId) {
       setSettlementStudentId(studentId)
     } else if (filters.studentIds.length === 1) {
@@ -416,6 +651,12 @@ export function App() {
 
   const handleSaveTemplate = (next: TemplateConfig) => {
     setState((prev) => ({ ...prev, template: next }))
+    showToast('Đã lưu cài đặt mẫu phiếu')
+  }
+
+  const handleSaveNotifications = (next: NotificationSettings) => {
+    setState((prev) => ({ ...prev, notifications: next }))
+    showToast('Đã lưu cài đặt thông báo & chuông')
   }
 
   const handleSaveAppIdentity = (appName: string, appIconDataUrl: string) => {
@@ -434,21 +675,34 @@ export function App() {
     }
   }
 
-  const periodTitle =
+  const handleSnoozeAlarm = () => {
+    if (!activeAlarm) return
+    if (activeAlarm.sessionId) {
+      snoozeMapRef.current.set(activeAlarm.sessionId, Date.now() + 5 * 60_000)
+      showToast('Sẽ nhắc lại sau 5 phút')
+    }
+    setActiveAlarm(null)
+  }
+
+  const periodTitleShort =
     calendarView === 'day'
-      ? `Ngày ${cursorDate.getDate()}/${currentMonth}/${currentYear}`
+      ? `${cursorDate.getDate()}/${currentMonth}`
       : calendarView === 'week'
-        ? `${weekStart.getDate()}/${weekStart.getMonth() + 1} – ${weekEnd.getDate()}/${weekEnd.getMonth() + 1}`
-        : `Tháng ${currentMonth}/${currentYear}`
+        ? `${weekStart.getDate()}/${weekStart.getMonth() + 1}–${weekEnd.getDate()}/${weekEnd.getMonth() + 1}`
+        : `T${currentMonth}/${currentYear}`
+  const periodTitleFull =
+    calendarView === 'day'
+      ? `${cursorDate.getDate()}/${currentMonth}/${currentYear}`
+      : periodTitleShort
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col pb-20 md:pb-6">
       <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30 safe-top-header">
-        <div className="max-w-6xl mx-auto px-3.5 sm:px-5 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-5 h-14 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShareOpen(true)}
-            className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+            className="flex items-center gap-2 min-w-0 cursor-pointer group"
             title="Chạm để đổi Icon App hoặc Chia sẻ"
           >
             <img
@@ -500,14 +754,25 @@ export function App() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => handleOpenAddSession(formatDateISO(cursorDate), 17 * 60 + 30)}
-              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer mr-1"
             >
               <Plus className="w-4 h-4" />
               Thêm lịch
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              className="relative p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+              title="Thông báo & Tiếng chuông"
+            >
+              <Bell className="w-5 h-5" />
+              {(state.notifications.enabled || state.notifications.tuitionReminderEnabled) && (
+                <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5 ring-2 ring-white" />
+              )}
             </button>
             <button
               type="button"
@@ -529,19 +794,119 @@ export function App() {
         </div>
       </header>
 
-      <main className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3.5 flex-1 space-y-3">
+      {activeAlarm && (
+        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3">
+          <div
+            className={`rounded-2xl p-3.5 shadow-md border flex flex-wrap items-center justify-between gap-2.5 ${
+              activeAlarm.kind === 'tuition'
+                ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white border-rose-500'
+                : 'bg-indigo-600 text-white border-indigo-700'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <BellRing className="w-5 h-5 shrink-0 animate-bounce" />
+              <div className="min-w-0">
+                <div className="text-sm font-bold truncate">{activeAlarm.title}</div>
+                <div className="text-xs opacity-90 truncate">{activeAlarm.subtitle}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {activeAlarm.kind === 'class' && activeAlarm.sessionId && (
+                <button
+                  type="button"
+                  onClick={handleSnoozeAlarm}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white cursor-pointer"
+                >
+                  Báo lại 5p
+                </button>
+              )}
+              {activeAlarm.kind === 'tuition' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAlarm(null)
+                    handleOpenSettlementFor(
+                      unpaidCurrentMonth.items[0]?.student.id,
+                      todayYear,
+                      todayMonth,
+                    )
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-rose-700 cursor-pointer"
+                >
+                  Thu ngay
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveAlarm(null)}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-white/20 hover:bg-white/30 text-white cursor-pointer"
+              >
+                Tắt
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shouldShowTuitionHighlight && !activeAlarm && (
+        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3">
+          <div className="rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white p-3.5 shadow-sm flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold uppercase tracking-wide">
+                  ĐẾN HẠN THU HỌC PHÍ THÁNG {todayMonth}!
+                </div>
+                <div className="text-xs text-white/95 mt-0.5">
+                  Còn <strong>{unpaidCurrentMonth.items.length} học sinh</strong> chưa đóng (
+                  {unpaidCurrentMonth.items.map((x) => x.student.name).join(', ')}) •{' '}
+                  <strong>{formatCurrency(unpaidCurrentMonth.totalPending)}đ</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  handleOpenSettlementFor(
+                    unpaidCurrentMonth.items[0]?.student.id,
+                    todayYear,
+                    todayMonth,
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-white text-rose-600 hover:bg-rose-50 shadow-xs cursor-pointer whitespace-nowrap"
+              >
+                Thu ngay <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTuitionBannerDismissed(true)}
+                className="p-1.5 rounded-lg text-white/80 hover:bg-white/20 cursor-pointer"
+                title="Ẩn tạm"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3 flex-1 space-y-2.5">
         {activeTab === 'calendar' && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 min-w-0">
                 <button
                   type="button"
                   onClick={() => setCursorDate(new Date())}
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
                 >
                   Hôm nay
                 </button>
-                <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden shrink-0">
                   <button
                     type="button"
                     onClick={handlePrevPeriod}
@@ -557,8 +922,14 @@ export function App() {
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer ml-1 px-2 py-1 rounded-lg hover:bg-slate-200/60 transition">
-                  <span className="text-sm font-bold text-slate-900">{periodTitle}</span>
+
+                <label className="relative inline-flex items-center cursor-pointer px-1.5 py-1 rounded-lg hover:bg-slate-200/60 transition shrink-0">
+                  <span className="text-xs font-bold text-slate-900 sm:hidden whitespace-nowrap">
+                    {periodTitleShort}
+                  </span>
+                  <span className="hidden sm:inline text-sm font-bold text-slate-900 whitespace-nowrap">
+                    {periodTitleFull}
+                  </span>
                   <input
                     type="date"
                     value={formatDateISO(cursorDate)}
@@ -573,7 +944,7 @@ export function App() {
                 </label>
               </div>
 
-              <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-xl">
+              <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-xl shrink-0">
                 {(
                   [
                     { key: 'day', label: 'Ngày' },
@@ -585,7 +956,7 @@ export function App() {
                     key={v.key}
                     type="button"
                     onClick={() => setCalendarView(v.key)}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
                       calendarView === v.key
                         ? 'bg-white text-indigo-700 shadow-xs'
                         : 'text-slate-600'
@@ -708,6 +1079,24 @@ export function App() {
         )}
       </main>
 
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3 max-w-[92vw]">
+          <span className="truncate">{toast.message}</span>
+          {toast.undoAction && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.undoAction?.()
+                setToast(null)
+              }}
+              className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 font-bold shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Hoàn tác
+            </button>
+          )}
+        </div>
+      )}
+
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 px-2 pt-1.5 safe-bottom-nav">
         <button
           type="button"
@@ -722,12 +1111,17 @@ export function App() {
         <button
           type="button"
           onClick={() => handleOpenSettlementFor()}
-          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
+          className={`relative flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
             activeTab === 'settlement' ? 'text-indigo-600' : 'text-slate-500'
           }`}
         >
           <Receipt className="w-5 h-5" />
           <span>Thanh toán</span>
+          {unpaidCurrentMonth.items.length > 0 && (
+            <span className="absolute top-0.5 right-6 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+              {unpaidCurrentMonth.items.length}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -748,6 +1142,7 @@ export function App() {
         initialStartMinute={modalInitialStartMinute}
         students={state.students}
         locations={state.locations}
+        notificationSettings={state.notifications}
         onAddLocation={handleAddLocation}
         onSaveSingle={handleSaveSingleSession}
         onSaveBatch={handleSaveBatchSessions}
@@ -773,6 +1168,26 @@ export function App() {
         onInstallApp={handleInstallApp}
         onSaveAppIdentity={handleSaveAppIdentity}
         onClose={() => setShareOpen(false)}
+      />
+
+      <NotificationModal
+        isOpen={notifOpen}
+        settings={state.notifications}
+        sessions={state.sessions}
+        studentsMap={studentsMap}
+        currentYear={currentYear}
+        currentMonth={currentMonth}
+        appIconDataUrl={state.template.appIconDataUrl}
+        onSave={handleSaveNotifications}
+        onTestInAppBanner={() =>
+          setActiveAlarm({
+            id: `test-${Date.now()}`,
+            kind: 'class',
+            title: '⏰ Đến giờ dạy: Phúc (Thử chuông)',
+            subtitle: '17:00–20:00 • Toán (2 ca) • Cơ sở Hồ Đắc Di',
+          })
+        }
+        onClose={() => setNotifOpen(false)}
       />
     </div>
   )

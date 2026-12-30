@@ -1,5 +1,5 @@
 import { MapPin, Video } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LessonSession, Student } from '../types'
 import { COLOR_THEMES, getSessionTone } from '../utils/colors'
 import {
@@ -26,6 +26,11 @@ const SLOT_HEIGHT = 40
 const TOTAL_SLOTS = (CALENDAR_END_MINUTE - CALENDAR_START_MINUTE) / SLOT_MINUTES
 const DAY_SHORT = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 
+function getCurrentMinuteOfDay(): number {
+  const now = new Date()
+  return now.getHours() * 60 + now.getMinutes()
+}
+
 export function CalendarDayView({
   selectedDate,
   onSelectDate,
@@ -35,6 +40,15 @@ export function CalendarDayView({
   onSlotClick,
   onSessionClick,
 }: CalendarDayViewProps) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const [nowMinute, setNowMinute] = useState(getCurrentMinuteOfDay)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMinute(getCurrentMinuteOfDay()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const selectedISO = formatDateISO(selectedDate)
   const weekStart = useMemo(() => getStartOfWeekMonday(selectedDate), [selectedDate])
   const weekDays = useMemo(
@@ -58,6 +72,24 @@ export function CalendarDayView({
         .sort((a, b) => a.startMinute - b.startMinute),
     [sessions, selectedISO],
   )
+
+  const activeDaySessions = useMemo(
+    () => daySessions.filter((s) => s.status !== 'absent'),
+    [daySessions],
+  )
+
+  const firstStartMinute = daySessions[0]?.startMinute ?? null
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const earliest =
+      firstStartMinute !== null
+        ? Math.max(CALENDAR_START_MINUTE, firstStartMinute - 60)
+        : 13 * 60 + 30
+    const targetTop = ((earliest - CALENDAR_START_MINUTE) / SLOT_MINUTES) * SLOT_HEIGHT
+    el.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
+  }, [selectedISO, firstStartMinute])
 
   const positioned = useMemo(() => {
     const placed: { session: LessonSession; col: number; endMinute: number }[] = []
@@ -88,10 +120,37 @@ export function CalendarDayView({
     )
   }, [daySessions])
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0]
+    if (!t) return
+    touchStartRef.current = { x: t.clientX, y: t.clientY }
+  }
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current
+    touchStartRef.current = null
+    const t = e.changedTouches[0]
+    if (!start || !t) return
+    const dx = t.clientX - start.x
+    const dy = t.clientY - start.y
+    if (Math.abs(dx) >= 60 && Math.abs(dy) <= 45) {
+      onSelectDate(addDays(selectedDate, dx < 0 ? 1 : -1))
+    }
+  }
+
   const totalHeight = TOTAL_SLOTS * SLOT_HEIGHT
+  const showNowLine =
+    selectedISO === todayISO &&
+    nowMinute >= CALENDAR_START_MINUTE &&
+    nowMinute <= CALENDAR_END_MINUTE
+  const nowTopPx = ((nowMinute - CALENDAR_START_MINUTE) / SLOT_MINUTES) * SLOT_HEIGHT
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+    <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden"
+    >
       <div className="grid grid-cols-7 gap-1 p-2 bg-slate-50 border-b border-slate-200">
         {weekDays.map((day, idx) => {
           const iso = formatDateISO(day)
@@ -136,7 +195,43 @@ export function CalendarDayView({
         })}
       </div>
 
-      <div className="max-h-[64vh] overflow-y-auto calendar-scroll">
+      <div className="px-3 py-2 bg-indigo-50/40 border-b border-slate-100 flex items-center gap-2 overflow-x-auto text-xs">
+        {activeDaySessions.length === 0 ? (
+          <span className="text-slate-500">
+            Ngày {selectedDate.getDate()}/{selectedDate.getMonth() + 1}: trống lịch • vuốt ngang để
+            đổi ngày
+          </span>
+        ) : (
+          <>
+            <span className="font-bold text-indigo-700 shrink-0">
+              {selectedISO === todayISO ? 'Hôm nay' : `${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}:{' '}
+              {activeDaySessions.length} buổi
+            </span>
+            {activeDaySessions.map((s) => {
+              const st = studentsMap.get(s.studentId)
+              if (!st) return null
+              const theme = COLOR_THEMES[st.color] ?? COLOR_THEMES.blue
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onSessionClick(s)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-medium shrink-0 hover:border-indigo-300 cursor-pointer"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: theme.swatch }}
+                  />
+                  <span>{formatMinutes(s.startMinute)}</span>
+                  <span className="font-bold">{st.name}</span>
+                </button>
+              )
+            })}
+          </>
+        )}
+      </div>
+
+      <div ref={scrollRef} className="max-h-[60vh] overflow-y-auto calendar-scroll pb-16">
         <div
           className="grid grid-cols-[58px_1fr] relative"
           style={{ height: `${totalHeight}px` }}
@@ -180,6 +275,19 @@ export function CalendarDayView({
                 />
               )
             })}
+
+            {showNowLine && (
+              <div
+                style={{ top: `${nowTopPx}px` }}
+                className="absolute inset-x-0 z-20 pointer-events-none flex items-center"
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 -ml-1.5 shadow-xs" />
+                <div className="h-[2px] flex-1 bg-rose-500" />
+                <span className="text-[10px] font-bold bg-rose-500 text-white px-1.5 py-0.5 rounded-l-md">
+                  {formatMinutes(nowMinute)}
+                </span>
+              </div>
+            )}
 
             {positioned.map(({ session, col, totalCols }) => {
               const student = studentsMap.get(session.studentId)
@@ -276,7 +384,7 @@ export function CalendarDayView({
       </div>
 
       <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-        <span>Chạm vào ô giờ trống để thêm buổi</span>
+        <span>Chạm ô giờ để thêm • Vuốt ngang đổi ngày</span>
         <span className="font-medium text-slate-600">07:00 – 22:30</span>
       </div>
     </div>

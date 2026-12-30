@@ -501,40 +501,44 @@ export function SettlementPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={handleDownloadPng}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer disabled:opacity-60"
-          >
-            <Download className="w-4 h-4" />
-            {busyAction === 'png' ? 'Đang tạo...' : 'Tải ảnh PNG'}
-          </button>
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={handleCopyImage}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer disabled:opacity-60"
-          >
-            <Copy className="w-4 h-4" />
-            Copy ảnh
-          </button>
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={handleDownloadJpg}
-            className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-          >
-            <FileImage className="w-4 h-4" /> JPG
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadHtml}
-            className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-          >
-            <Code2 className="w-4 h-4" /> HTML
-          </button>
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleDownloadPng}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              {busyAction === 'png' ? 'Đang tạo...' : 'Tải ảnh PNG'}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleCopyImage}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <Copy className="w-4 h-4 shrink-0" />
+              Copy ảnh
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleDownloadJpg}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              <FileImage className="w-3.5 h-3.5 shrink-0" /> Tải ảnh JPG
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadHtml}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              <Code2 className="w-3.5 h-3.5 shrink-0" /> Tải file HTML
+            </button>
+          </div>
         </div>
       </div>
 
