@@ -5,6 +5,7 @@ import {
   CloudDownload,
   CloudOff,
   CloudUpload,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -13,12 +14,16 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
+  decodePairingCode,
+  encodePairingCode,
   encodePairingHash,
   type CloudSyncConfig,
+  type PairingMode,
   type SyncStatus,
 } from '../utils/cloudSync'
 
@@ -27,7 +32,11 @@ interface CloudSyncModalProps {
   config: CloudSyncConfig | null
   syncStatus: SyncStatus
   syncError: string | null
-  onConnect: (token: string, manualGistId?: string) => Promise<void>
+  onConnect: (
+    token: string,
+    manualGistId?: string,
+    initialDirection?: PairingMode,
+  ) => Promise<void>
   onPullNow: () => Promise<void>
   onPushNow: () => Promise<void>
   onToggleAutoSync: (enabled: boolean) => void
@@ -50,20 +59,25 @@ export function CloudSyncModal({
   onDisconnect,
   onClose,
 }: CloudSyncModalProps) {
+  const [connectTab, setConnectTab] = useState<'code' | 'token'>('token')
+  const [pairCodeInput, setPairCodeInput] = useState('')
   const [tokenInput, setTokenInput] = useState('')
   const [gistIdInput, setGistIdInput] = useState('')
+  const [initialDir, setInitialDir] = useState<PairingMode>('pull')
   const [showToken, setShowToken] = useState(false)
   const [showManualId, setShowManualId] = useState(false)
-  const [showPairQr, setShowPairQr] = useState(false)
+
+  const [sharePairMode, setSharePairMode] = useState<PairingMode>('push')
+  const [showPairSection, setShowPairSection] = useState(false)
   const [pairQrUrl, setPairQrUrl] = useState('')
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const [copiedPair, setCopiedPair] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!showPairQr || !config) return
+    if (!showPairSection || !config) return
     const base = `${window.location.origin}${window.location.pathname}`
-    const fullPairUrl = `${base}${encodePairingHash(config.token, config.gistId)}`
+    const fullPairUrl = `${base}${encodePairingHash(config.token, config.gistId, sharePairMode)}`
     let active = true
     QRCode.toDataURL(fullPairUrl, {
       width: 240,
@@ -77,16 +91,21 @@ export function CloudSyncModal({
     return () => {
       active = false
     }
-  }, [showPairQr, config])
+  }, [showPairSection, config, sharePairMode])
 
   if (!isOpen) return null
 
-  const handleConnectSubmit = async (e: React.FormEvent) => {
+  const flashCopied = (key: string) => {
+    setCopiedKey(key)
+    window.setTimeout(() => setCopiedKey(null), 2400)
+  }
+
+  const handleConnectByToken = async (e: React.FormEvent) => {
     e.preventDefault()
     setLocalError(null)
     setBusy(true)
     try {
-      await onConnect(tokenInput, gistIdInput)
+      await onConnect(tokenInput, gistIdInput, initialDir)
       setTokenInput('')
       setGistIdInput('')
     } catch (err) {
@@ -96,16 +115,45 @@ export function CloudSyncModal({
     }
   }
 
-  const handleCopyPairLink = async () => {
+  const handleConnectByPairCode = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLocalError(null)
+    const parsed = decodePairingCode(pairCodeInput)
+    if (!parsed) {
+      setLocalError('Mã ghép nối không hợp lệ. Hãy copy lại toàn bộ mã hoặc link đã được gửi.')
+      return
+    }
+    setBusy(true)
+    try {
+      await onConnect(parsed.token, parsed.gistId, parsed.mode)
+      setPairCodeInput('')
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Ghép nối thất bại.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCopyPairLink = async (mode: PairingMode) => {
     if (!config) return
     const base = `${window.location.origin}${window.location.pathname}`
-    const fullPairUrl = `${base}${encodePairingHash(config.token, config.gistId)}`
+    const url = `${base}${encodePairingHash(config.token, config.gistId, mode)}`
     try {
-      await navigator.clipboard.writeText(fullPairUrl)
-      setCopiedPair(true)
-      window.setTimeout(() => setCopiedPair(false), 2200)
+      await navigator.clipboard.writeText(url)
+      flashCopied(`link-${mode}`)
     } catch {
-      window.prompt('Link ghép nối riêng tư (chỉ dùng cho máy của bạn):', fullPairUrl)
+      window.prompt('Copy link ghép nối:', url)
+    }
+  }
+
+  const handleCopyPairCodeOnly = async (mode: PairingMode) => {
+    if (!config) return
+    const code = encodePairingCode(config.token, config.gistId, mode)
+    try {
+      await navigator.clipboard.writeText(code)
+      flashCopied(`code-${mode}`)
+    } catch {
+      window.prompt('Copy mã ghép nối:', code)
     }
   }
 
@@ -154,75 +202,173 @@ export function CloudSyncModal({
           )}
 
           {!config ? (
-            <form id="cloud-connect-form" onSubmit={handleConnectSubmit} className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-2 text-xs text-slate-700">
-                <div className="font-bold text-indigo-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                  Đồng bộ riêng tư giữa điện thoại &amp; máy tính
-                </div>
-                <p className="leading-relaxed">
-                  Dữ liệu được lưu vào <strong>Secret Gist riêng tư</strong> trên tài khoản GitHub
-                  của bạn (<code className="font-bold">tuition-calendar-db.json</code>). Token chỉ
-                  lưu trên thiết bị của bạn, không gửi qua server trung gian.
-                </p>
-                <a
-                  href={GITHUB_TOKEN_CREATE_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Bước 1: Tạo GitHub Token (quyền gist)
-                </a>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Bước 2: Dán GitHub Token (ghp_...)
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type={showToken ? 'text' : 'password'}
-                    required
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                    className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowToken((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
-                  >
-                    {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  App tự động tìm đúng file <code>tuition-calendar-db.json</code> trên tài khoản của
-                  bạn (hoặc tự tạo mới nếu chưa có).
-                </p>
-              </div>
-
-              <div>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
                 <button
                   type="button"
-                  onClick={() => setShowManualId((v) => !v)}
-                  className="text-xs font-semibold text-slate-500 hover:text-indigo-600 cursor-pointer"
+                  onClick={() => {
+                    setConnectTab('token')
+                    setLocalError(null)
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    connectTab === 'token' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+                  }`}
                 >
-                  {showManualId ? 'Ẩn Gist ID thủ công' : '+ Nhập Gist ID thủ công (không bắt buộc)'}
+                  Kết nối bằng Token
                 </button>
-                {showManualId && (
-                  <input
-                    type="text"
-                    value={gistIdInput}
-                    onChange={(e) => setGistIdInput(e.target.value)}
-                    placeholder="Để trống để tự tìm..."
-                    className="mt-1.5 w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
-                  />
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectTab('code')
+                    setLocalError(null)
+                  }}
+                  className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    connectTab === 'code' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Dán Mã ghép nối
+                </button>
               </div>
-            </form>
+
+              {connectTab === 'code' ? (
+                <form
+                  id="cloud-connect-form"
+                  onSubmit={handleConnectByPairCode}
+                  className="space-y-3.5"
+                >
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-emerald-600" />
+                      Dành cho máy nhận mã qua Zalo (kể cả App trên iPhone)
+                    </div>
+                    <p className="text-emerald-900/90 leading-relaxed">
+                      Dán mã (hoặc link) bạn vừa nhận vào ô dưới rồi bấm kết nối — máy sẽ tự đồng bộ
+                      đúng chiều (đẩy lịch máy này lên hoặc tải lịch về).
+                    </p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Dán Mã ghép nối / Link ghép nối
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      value={pairCodeInput}
+                      onChange={(e) => setPairCodeInput(e.target.value)}
+                      placeholder="Dán mã hoặc link bắt đầu bằng https://...#sync=..."
+                      className="w-full px-3 py-2.5 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                    />
+                  </div>
+                </form>
+              ) : (
+                <form
+                  id="cloud-connect-form"
+                  onSubmit={handleConnectByToken}
+                  className="space-y-4"
+                >
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-2 text-xs text-slate-700">
+                    <div className="font-bold text-indigo-900 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                      Đồng bộ riêng tư giữa điện thoại &amp; máy tính
+                    </div>
+                    <p className="leading-relaxed">
+                      Dữ liệu lưu vào <strong>Secret Gist riêng tư</strong> trên GitHub của bạn (
+                      <code>tuition-calendar-db.json</code>). Token chỉ lưu cục bộ trên máy.
+                    </p>
+                    <a
+                      href={GITHUB_TOKEN_CREATE_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Bước 1: Tạo GitHub Token (quyền gist)
+                    </a>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Bước 2: Dán GitHub Token (ghp_...)
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type={showToken ? 'text' : 'password'}
+                        required
+                        value={tokenInput}
+                        onChange={(e) => setTokenInput(e.target.value)}
+                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                        className="w-full pl-9 pr-10 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowToken((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 cursor-pointer"
+                      >
+                        {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Khi kết nối lần đầu trên máy này:
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInitialDir('pull')}
+                        className={`p-2.5 rounded-xl border text-left text-xs transition cursor-pointer ${
+                          initialDir === 'pull'
+                            ? 'bg-indigo-50 border-indigo-500 text-indigo-900 font-bold'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <div>Tải từ Cloud về</div>
+                        <div className="text-[10px] font-normal opacity-80 mt-0.5">
+                          Dùng cho máy xem lịch
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInitialDir('push')}
+                        className={`p-2.5 rounded-xl border text-left text-xs transition cursor-pointer ${
+                          initialDir === 'push'
+                            ? 'bg-emerald-50 border-emerald-500 text-emerald-900 font-bold'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <div>Đẩy máy này lên</div>
+                        <div className="text-[10px] font-normal opacity-80 mt-0.5">
+                          Giữ nguyên lịch máy này
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualId((v) => !v)}
+                      className="text-xs font-semibold text-slate-500 hover:text-indigo-600 cursor-pointer"
+                    >
+                      {showManualId
+                        ? 'Ẩn Gist ID thủ công'
+                        : '+ Nhập Gist ID thủ công (không bắt buộc)'}
+                    </button>
+                    {showManualId && (
+                      <input
+                        type="text"
+                        value={gistIdInput}
+                        onChange={(e) => setGistIdInput(e.target.value)}
+                        placeholder="Để trống để tự tìm..."
+                        className="mt-1.5 w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                      />
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
           ) : (
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
@@ -252,7 +398,7 @@ export function CloudSyncModal({
                 <div>
                   <div className="text-sm font-bold text-slate-900">Tự động đồng bộ</div>
                   <div className="text-xs text-slate-500">
-                    Tự lưu Cloud sau khi sửa &amp; tự tải khi mở lại app
+                    Tự đẩy khi sửa &amp; tự cập nhật mỗi 30 giây / khi mở lại app
                   </div>
                 </div>
                 <button
@@ -299,51 +445,119 @@ export function CloudSyncModal({
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+              <div className="p-3.5 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-3">
                 <button
                   type="button"
-                  onClick={() => setShowPairQr((v) => !v)}
+                  onClick={() => setShowPairSection((v) => !v)}
                   className="w-full flex items-center justify-between text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-2">
-                    <QrCode className="w-4 h-4 text-indigo-600" />
+                    <QrCode className="w-4 h-4 text-indigo-600 shrink-0" />
                     <div>
                       <div className="text-xs font-bold text-slate-900">
-                        Ghép nối nhanh sang điện thoại / máy khác
+                        Gửi link / mã đồng bộ cho máy người dạy hoặc máy khác
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Quét QR để đăng nhập Cloud luôn không cần gõ Token
+                        Họ chỉ cần bấm 1 chạm là tự đồng bộ, không cần gõ Token
                       </div>
                     </div>
                   </div>
                 </button>
 
-                {showPairQr && (
-                  <div className="pt-2 border-t border-slate-100 flex flex-col items-center gap-2.5 animate-expand-in">
-                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
-                      Mã QR này chứa Token đồng bộ cá nhân — <strong>chỉ quét trên máy của bạn</strong>,
-                      không gửi cho người lạ.
+                {showPairSection && (
+                  <div className="pt-2.5 border-t border-indigo-100 space-y-3 animate-expand-in">
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-white rounded-xl border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setSharePairMode('push')}
+                        className={`py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          sharePairMode === 'push'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        Máy người dạy (Đẩy lên)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSharePairMode('pull')}
+                        className={`py-2 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          sharePairMode === 'pull'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        Máy xem lịch (Tải về)
+                      </button>
                     </div>
-                    {pairQrUrl && (
-                      <img
-                        src={pairQrUrl}
-                        alt="QR ghép nối thiết bị"
-                        className="w-44 h-44 rounded-xl border border-slate-200 p-1.5 bg-white"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyPairLink()}
-                      className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+
+                    <div
+                      className={`text-[11px] rounded-xl px-3 py-2 leading-relaxed border ${
+                        sharePairMode === 'push'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                      }`}
                     >
-                      {copiedPair ? (
+                      {sharePairMode === 'push' ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" /> Đã copy link ghép nối!
+                          <strong>An toàn không mất dữ liệu:</strong> Khi người dạy mở link/dán mã
+                          này trên <strong>đúng trình duyệt/App đang chứa lịch</strong>, máy họ sẽ{' '}
+                          <strong>tự đẩy toàn bộ lịch hiện có lên Cloud trước</strong> rồi bật tự
+                          động đồng bộ.
                         </>
                       ) : (
-                        'Copy link ghép nối riêng tư'
+                        <>
+                          Dùng cho máy <strong>chỉ xem lịch</strong> hoặc máy mới: mở link sẽ tự tải
+                          lịch mới nhất từ Cloud về và tự cập nhật mỗi 30 giây.
+                        </>
                       )}
-                    </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPairLink(sharePairMode)}
+                        className="py-2 px-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedKey === `link-${sharePairMode}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Đã copy link!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> Copy Link gửi Zalo
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPairCodeOnly(sharePairMode)}
+                        className="py-2 px-2.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedKey === `code-${sharePairMode}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" /> Đã copy mã!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> Copy Mã (iPhone App)
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {pairQrUrl && (
+                      <div className="flex flex-col items-center gap-1.5 pt-1">
+                        <img
+                          src={pairQrUrl}
+                          alt="QR ghép nối"
+                          className="w-40 h-40 rounded-xl border border-slate-200 p-1.5 bg-white"
+                        />
+                        <span className="text-[10px] text-amber-700 text-center">
+                          Mã riêng tư — chỉ gửi cho máy người dạy / máy của bạn
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -351,7 +565,11 @@ export function CloudSyncModal({
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Ngắt kết nối Cloud trên thiết bị này? (Dữ liệu máy vẫn giữ nguyên)')) {
+                  if (
+                    window.confirm(
+                      'Ngắt kết nối Cloud trên thiết bị này? (Dữ liệu máy vẫn giữ nguyên)',
+                    )
+                  ) {
                     onDisconnect()
                   }
                 }}
@@ -384,7 +602,8 @@ export function CloudSyncModal({
                 </>
               ) : (
                 <>
-                  <Cloud className="w-4 h-4" /> Kết nối Cloud Gist
+                  <Cloud className="w-4 h-4" />
+                  {connectTab === 'code' ? 'Ghép nối ngay' : 'Kết nối Cloud Gist'}
                 </>
               )}
             </button>

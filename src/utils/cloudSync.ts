@@ -303,26 +303,62 @@ export async function pushToCloudGist(
   }
 }
 
-export function encodePairingHash(token: string, gistId: string): string {
-  const payload = JSON.stringify({ t: token, g: gistId })
-  const b64 = btoa(unescape(encodeURIComponent(payload)))
-  return `#sync=${encodeURIComponent(b64)}`
+export type PairingMode = 'push' | 'pull'
+
+export function encodePairingCode(
+  token: string,
+  gistId: string,
+  mode: PairingMode = 'pull',
+): string {
+  const payload = JSON.stringify({ t: token, g: gistId, m: mode })
+  return btoa(unescape(encodeURIComponent(payload)))
 }
 
-export function parsePairingHashFromUrl(): { token: string; gistId: string } | null {
+export function decodePairingCode(
+  rawInput: string,
+): { token: string; gistId: string; mode: PairingMode } | null {
+  let clean = rawInput.trim()
+  if (!clean) return null
+  const hashIdx = clean.indexOf('#sync=')
+  if (hashIdx !== -1) {
+    clean = clean.slice(hashIdx + '#sync='.length)
+  }
+  try {
+    const decoded = decodeURIComponent(clean)
+    const jsonStr = decodeURIComponent(escape(atob(decoded)))
+    const parsed = JSON.parse(jsonStr) as { t?: string; g?: string; m?: string }
+    if (parsed.t && parsed.g) {
+      return {
+        token: parsed.t,
+        gistId: parsed.g,
+        mode: parsed.m === 'push' ? 'push' : 'pull',
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export function encodePairingHash(
+  token: string,
+  gistId: string,
+  mode: PairingMode = 'pull',
+): string {
+  return `#sync=${encodeURIComponent(encodePairingCode(token, gistId, mode))}`
+}
+
+export function parsePairingHashFromUrl(): {
+  token: string
+  gistId: string
+  mode: PairingMode
+} | null {
   if (typeof window === 'undefined') return null
   const hash = window.location.hash || ''
   if (!hash.startsWith('#sync=')) return null
-  try {
-    const encoded = decodeURIComponent(hash.slice('#sync='.length))
-    const jsonStr = decodeURIComponent(escape(atob(encoded)))
-    const parsed = JSON.parse(jsonStr) as { t?: string; g?: string }
-    if (parsed.t && parsed.g) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
-      return { token: parsed.t, gistId: parsed.g }
-    }
-  } catch {
-    // Ignore malformed hash
+  const result = decodePairingCode(hash)
+  if (result) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
   }
-  return null
+  return result
 }

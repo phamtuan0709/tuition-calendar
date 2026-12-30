@@ -60,6 +60,7 @@ import {
   saveCloudConfig,
   setLocalUpdatedAt,
   type CloudSyncConfig,
+  type PairingMode,
   type SyncStatus,
 } from './utils/cloudSync'
 import {
@@ -320,16 +321,27 @@ export function App() {
     const paired = parsePairingHashFromUrl()
     if (paired) {
       connectGitHubGist(paired.token, stateRef.current, paired.gistId)
-        .then(({ config: connected, remoteEnvelope }) => {
-          saveCloudConfig(connected)
-          setCloudConfig(connected)
-          if (remoteEnvelope) {
-            skipNextAutoPushRef.current = true
-            setLocalUpdatedAt(remoteEnvelope.updatedAt)
-            setState(remoteEnvelope.state)
+        .then(async ({ config: connected, remoteEnvelope }) => {
+          if (paired.mode === 'push') {
+            const nowIso = new Date().toISOString()
+            await pushToCloudGist(connected.token, connected.gistId, stateRef.current, nowIso)
+            const finalCfg: CloudSyncConfig = { ...connected, lastSyncedAt: nowIso }
+            saveCloudConfig(finalCfg)
+            setCloudConfig(finalCfg)
+            setLocalUpdatedAt(nowIso)
+            setSyncStatus('synced')
+            showToast('Đã kết nối & đẩy toàn bộ lịch trên máy này lên Cloud!')
+          } else {
+            saveCloudConfig(connected)
+            setCloudConfig(connected)
+            if (remoteEnvelope) {
+              skipNextAutoPushRef.current = true
+              setLocalUpdatedAt(remoteEnvelope.updatedAt)
+              setState(remoteEnvelope.state)
+            }
+            setSyncStatus('synced')
+            showToast(`Đã ghép nối Cloud @${connected.username || 'github'} & tải lịch mới nhất!`)
           }
-          setSyncStatus('synced')
-          showToast(`Đã ghép nối Cloud @${connected.username || 'github'}!`)
         })
         .catch((err) => {
           setSyncStatus('error')
@@ -349,28 +361,53 @@ export function App() {
 
   useEffect(() => {
     if (!cloudConfig || !cloudConfig.autoSync) return
+    const pullIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pullLatestIfNewer(cloudConfig, false)
+      }
+    }
     const onFocus = () => {
       void pullLatestIfNewer(cloudConfig, false)
     }
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', pullIfVisible)
+    const pollId = window.setInterval(pullIfVisible, 30_000)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', pullIfVisible)
+      window.clearInterval(pollId)
+    }
   }, [cloudConfig, pullLatestIfNewer])
 
-  const handleConnectCloud = async (token: string, manualGistId?: string) => {
+  const handleConnectCloud = async (
+    token: string,
+    manualGistId?: string,
+    initialDirection: PairingMode = 'pull',
+  ) => {
     const { config: connected, remoteEnvelope, createdNew } = await connectGitHubGist(
       token,
       stateRef.current,
       manualGistId,
     )
-    saveCloudConfig(connected)
-    setCloudConfig(connected)
     setSyncError(null)
-    if (!createdNew && remoteEnvelope) {
+    if (!createdNew && initialDirection === 'push') {
+      const nowIso = new Date().toISOString()
+      await pushToCloudGist(connected.token, connected.gistId, stateRef.current, nowIso)
+      const finalCfg: CloudSyncConfig = { ...connected, lastSyncedAt: nowIso }
+      saveCloudConfig(finalCfg)
+      setCloudConfig(finalCfg)
+      setLocalUpdatedAt(nowIso)
+      showToast('Đã kết nối & đẩy toàn bộ lịch trên máy này lên Cloud!')
+    } else if (!createdNew && remoteEnvelope) {
+      saveCloudConfig(connected)
+      setCloudConfig(connected)
       skipNextAutoPushRef.current = true
       setLocalUpdatedAt(remoteEnvelope.updatedAt)
       setState(remoteEnvelope.state)
       showToast(`Đã kết nối @${connected.username} & tải dữ liệu từ Cloud!`)
     } else {
+      saveCloudConfig(connected)
+      setCloudConfig(connected)
       setLocalUpdatedAt(connected.lastSyncedAt || new Date().toISOString())
       showToast(`Đã tạo Private Cloud DB trên @${connected.username}!`)
     }
