@@ -1,14 +1,18 @@
 import {
-  Calendar as CalendarIcon,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   Plus,
   Receipt,
   Settings,
+  Share2,
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import {
+  AppShareInstallModal,
+  type BeforeInstallPromptEvent,
+} from './components/AppShareInstallModal'
 import { CalendarDayView } from './components/CalendarDayView'
 import { CalendarMonthView } from './components/CalendarMonthView'
 import { CalendarWeekView } from './components/CalendarWeekView'
@@ -32,6 +36,7 @@ import type {
   Student,
   TemplateConfig,
 } from './types'
+import { applyAppIdentityToDocument } from './utils/pwa'
 import {
   addDays,
   EMPTY_FILTERS,
@@ -99,6 +104,32 @@ export function App() {
   )
 
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null)
+  const [isStandalone] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const nav = window.navigator as Navigator & { standalone?: boolean }
+    return (
+      window.matchMedia('(display-mode: standalone)').matches || Boolean(nav.standalone)
+    )
+  })
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault()
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent)
+    }
+    window.addEventListener('beforeinstallprompt', handler)
+    return () => window.removeEventListener('beforeinstallprompt', handler)
+  }, [])
+
+  useEffect(() => {
+    applyAppIdentityToDocument(
+      state.template.appName || 'Lớp Học Số',
+      state.template.appIconDataUrl,
+    )
+  }, [state.template.appName, state.template.appIconDataUrl])
 
   useEffect(() => {
     try {
@@ -387,6 +418,22 @@ export function App() {
     setState((prev) => ({ ...prev, template: next }))
   }
 
+  const handleSaveAppIdentity = (appName: string, appIconDataUrl: string) => {
+    setState((prev) => ({
+      ...prev,
+      template: { ...prev.template, appName, appIconDataUrl },
+    }))
+  }
+
+  const handleInstallApp = async () => {
+    if (!deferredInstallPrompt) return
+    await deferredInstallPrompt.prompt()
+    const choice = await deferredInstallPrompt.userChoice
+    if (choice.outcome === 'accepted') {
+      setDeferredInstallPrompt(null)
+    }
+  }
+
   const periodTitle =
     calendarView === 'day'
       ? `Ngày ${cursorDate.getDate()}/${currentMonth}/${currentYear}`
@@ -396,14 +443,23 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col pb-20 md:pb-6">
-      <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
+      <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30 safe-top-header">
         <div className="max-w-6xl mx-auto px-3.5 sm:px-5 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-              <CalendarIcon className="w-4 h-4" />
-            </div>
-            <h1 className="text-base font-bold text-slate-900 truncate">Lớp Học Số</h1>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer group"
+            title="Chạm để đổi Icon App hoặc Chia sẻ"
+          >
+            <img
+              src={state.template.appIconDataUrl || './favicon.svg'}
+              alt={state.template.appName || 'Lớp Học Số'}
+              className="w-8 h-8 rounded-xl object-cover shrink-0 shadow-xs border border-slate-200/80 bg-white group-hover:scale-105 transition"
+            />
+            <h1 className="text-base font-bold text-slate-900 truncate">
+              {state.template.appName || 'Lớp Học Số'}
+            </h1>
+          </button>
 
           <nav className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button
@@ -452,6 +508,14 @@ export function App() {
             >
               <Plus className="w-4 h-4" />
               Thêm lịch
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="p-2 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 cursor-pointer"
+              title="Cài App điện thoại, Chia sẻ & Đổi Icon"
+            >
+              <Share2 className="w-5 h-5" />
             </button>
             <button
               type="button"
@@ -644,7 +708,7 @@ export function App() {
         )}
       </main>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 px-2 py-1.5">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 px-2 pt-1.5 safe-bottom-nav">
         <button
           type="button"
           onClick={() => setActiveTab('calendar')}
@@ -698,6 +762,17 @@ export function App() {
         onImportState={setState}
         onResetSample={() => setState(SEED_APP_STATE)}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <AppShareInstallModal
+        isOpen={shareOpen}
+        appName={state.template.appName || 'Lớp Học Số'}
+        appIconDataUrl={state.template.appIconDataUrl || ''}
+        deferredPrompt={deferredInstallPrompt}
+        isStandalone={isStandalone}
+        onInstallApp={handleInstallApp}
+        onSaveAppIdentity={handleSaveAppIdentity}
+        onClose={() => setShareOpen(false)}
       />
     </div>
   )

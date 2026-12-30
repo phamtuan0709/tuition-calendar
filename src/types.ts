@@ -54,6 +54,8 @@ export interface PaymentMethodProfile {
 }
 
 export interface TemplateConfig {
+  appName?: string
+  appIconDataUrl?: string
   centerName: string
   address: string
   zaloContact: string

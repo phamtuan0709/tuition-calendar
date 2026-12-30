@@ -7,6 +7,8 @@ import type {
 } from '../types'
 
 export const DEFAULT_TEMPLATE: TemplateConfig = {
+  appName: 'Lớp Học Số',
+  appIconDataUrl: '',
   centerName: 'CƠ SỞ BỒI DƯỠNG VĂN HÓA LỚP HỌC SỐ',
   address: 'Địa chỉ: Số nhà 2B, Ngõ 14 Hồ Đắc Di – Đống Đa - Hà Nội',
   zaloContact: 'Lê Minh Phương 0857625586/',
