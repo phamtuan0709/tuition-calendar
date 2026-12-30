@@ -402,7 +402,7 @@ export function SettlementPanel({
   return (
     <div className="space-y-4">
       {toast && (
-        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2">
+        <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 animate-toast-in">
           <Check className="w-4 h-4 text-emerald-400" />
           {toast}
         </div>
@@ -603,7 +603,7 @@ export function SettlementPanel({
             </div>
 
             {notice.paymentDisplayMode === 'qr_image' && (
-              <div className="space-y-2.5 pt-1">
+              <div className="space-y-2.5 pt-1 animate-expand-in">
                 <input
                   ref={quickQrInputRef}
                   type="file"
@@ -694,7 +694,7 @@ export function SettlementPanel({
             )}
 
             {notice.paymentDisplayMode === 'bank_text' && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2 pt-1 animate-expand-in">
                 {bankProfiles.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {bankProfiles.map((pm) => (
@@ -761,7 +761,7 @@ export function SettlementPanel({
               </button>
 
               {openSessionsAccordion && (
-                <div className="px-4 pb-4 space-y-2 border-t border-slate-100 pt-3">
+                <div className="px-4 pb-4 space-y-2 border-t border-slate-100 pt-3 animate-expand-in">
                   <button
                     type="button"
                     onClick={() =>
@@ -853,7 +853,7 @@ export function SettlementPanel({
             </button>
 
             {openEditAccordion && (
-              <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3">
+              <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3 animate-expand-in">
                 <div className="flex items-center justify-between gap-2">
                   <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl flex-1">
                     <button

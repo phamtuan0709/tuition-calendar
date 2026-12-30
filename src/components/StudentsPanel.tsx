@@ -270,7 +270,7 @@ export function StudentsPanel({
       </div>
 
       {subTab === 'students' && (
-        <div className="space-y-4">
+        <div key="sub-students" className="space-y-4 animate-tab-enter">
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -444,7 +444,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'locations' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+        <div key="sub-locations" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Vị trí dạy</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -565,7 +565,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'subjects' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+        <div key="sub-subjects" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Danh mục môn học</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -686,7 +686,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'qr' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+        <div key="sub-qr" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Ảnh QR &amp; Số tài khoản</h3>
@@ -797,11 +797,11 @@ export function StudentsPanel({
 
       {showStudentModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center animate-backdrop-in"
           onClick={() => setShowStudentModal(false)}
         >
           <div
-            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
@@ -1008,11 +1008,11 @@ export function StudentsPanel({
 
       {showPmModal && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center animate-backdrop-in"
           onClick={() => setShowPmModal(false)}
         >
           <div
-            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">

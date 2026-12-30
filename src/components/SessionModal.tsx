@@ -248,11 +248,11 @@ function SessionModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center"
+      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center animate-backdrop-in"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden"
+        className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90dvh] flex flex-col overflow-hidden animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0">
@@ -629,7 +629,7 @@ function SessionModalInner({
                 </button>
 
                 {showAdvanced && (
-                  <div className="mt-2.5 space-y-3 pb-1">
+                  <div className="mt-2.5 space-y-3 pb-1 animate-expand-in">
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="min-w-0">
                         <label className="block text-[11px] font-medium text-slate-500 mb-1">

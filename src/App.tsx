@@ -150,6 +150,7 @@ export function App() {
 
   const [todayISO] = useState(() => formatDateISO(new Date()))
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
+  const [navDirection, setNavDirection] = useState<'left' | 'right' | 'none'>('none')
   const [filters, setFilters] = useState<CalendarFilters>(EMPTY_FILTERS)
 
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
@@ -346,7 +347,17 @@ export function App() {
     [state.sessions, studentsMap, filters],
   )
 
+  const handleSelectDateWithDirection = (next: Date) => {
+    const nextIso = formatDateISO(next)
+    const currIso = formatDateISO(cursorDate)
+    if (nextIso > currIso) setNavDirection('right')
+    else if (nextIso < currIso) setNavDirection('left')
+    else setNavDirection('none')
+    setCursorDate(next)
+  }
+
   const handlePrevPeriod = () => {
+    setNavDirection('left')
     if (calendarView === 'day') {
       setCursorDate((d) => addDays(d, -1))
     } else if (calendarView === 'week') {
@@ -357,6 +368,7 @@ export function App() {
   }
 
   const handleNextPeriod = () => {
+    setNavDirection('right')
     if (calendarView === 'day') {
       setCursorDate((d) => addDays(d, 1))
     } else if (calendarView === 'week') {
@@ -795,7 +807,7 @@ export function App() {
       </header>
 
       {activeAlarm && (
-        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3">
+        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3 animate-banner-in">
           <div
             className={`rounded-2xl p-3.5 shadow-md border flex flex-wrap items-center justify-between gap-2.5 ${
               activeAlarm.kind === 'tuition'
@@ -849,7 +861,7 @@ export function App() {
       )}
 
       {shouldShowTuitionHighlight && !activeAlarm && (
-        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3">
+        <div className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 pt-3 animate-banner-in">
           <div className="rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white p-3.5 shadow-sm flex items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
@@ -894,15 +906,18 @@ export function App() {
         </div>
       )}
 
-      <main className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3 flex-1 space-y-2.5">
+      <main
+        key={activeTab}
+        className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3 flex-1 space-y-2.5 animate-tab-enter"
+      >
         {activeTab === 'calendar' && (
           <>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 min-w-0">
                 <button
                   type="button"
-                  onClick={() => setCursorDate(new Date())}
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                  onClick={() => handleSelectDateWithDirection(new Date())}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 active:scale-95 transition cursor-pointer shrink-0"
                 >
                   Hôm nay
                 </button>
@@ -936,7 +951,7 @@ export function App() {
                     onChange={(e) => {
                       if (!e.target.value) return
                       const [y, m, d] = e.target.value.split('-').map(Number)
-                      setCursorDate(new Date(y, m - 1, d))
+                      handleSelectDateWithDirection(new Date(y, m - 1, d))
                     }}
                     className="absolute inset-0 opacity-0 cursor-pointer"
                     title="Chạm để chọn ngày bất kỳ"
@@ -981,7 +996,8 @@ export function App() {
             {calendarView === 'day' && (
               <CalendarDayView
                 selectedDate={cursorDate}
-                onSelectDate={setCursorDate}
+                onSelectDate={handleSelectDateWithDirection}
+                slideDirection={navDirection}
                 sessions={filteredSessions}
                 studentsMap={studentsMap}
                 todayISO={todayISO}
@@ -991,26 +1007,48 @@ export function App() {
             )}
 
             {calendarView === 'week' && (
-              <CalendarWeekView
-                weekStart={weekStart}
-                sessions={filteredSessions}
-                studentsMap={studentsMap}
-                todayISO={todayISO}
-                onSlotClick={handleOpenAddSession}
-                onSessionClick={handleOpenEditSession}
-              />
+              <div
+                key={`week-${formatDateISO(weekStart)}`}
+                className={
+                  navDirection === 'right'
+                    ? 'animate-slide-right'
+                    : navDirection === 'left'
+                      ? 'animate-slide-left'
+                      : 'animate-tab-enter'
+                }
+              >
+                <CalendarWeekView
+                  weekStart={weekStart}
+                  sessions={filteredSessions}
+                  studentsMap={studentsMap}
+                  todayISO={todayISO}
+                  onSlotClick={handleOpenAddSession}
+                  onSessionClick={handleOpenEditSession}
+                />
+              </div>
             )}
 
             {calendarView === 'month' && (
-              <CalendarMonthView
-                year={currentYear}
-                month={currentMonth}
-                sessions={filteredSessions}
-                studentsMap={studentsMap}
-                todayISO={todayISO}
-                onAddForDate={(dateISO) => handleOpenAddSession(dateISO, 17 * 60 + 30)}
-                onSessionClick={handleOpenEditSession}
-              />
+              <div
+                key={`month-${currentYear}-${currentMonth}`}
+                className={
+                  navDirection === 'right'
+                    ? 'animate-slide-right'
+                    : navDirection === 'left'
+                      ? 'animate-slide-left'
+                      : 'animate-tab-enter'
+                }
+              >
+                <CalendarMonthView
+                  year={currentYear}
+                  month={currentMonth}
+                  sessions={filteredSessions}
+                  studentsMap={studentsMap}
+                  todayISO={todayISO}
+                  onAddForDate={(dateISO) => handleOpenAddSession(dateISO, 17 * 60 + 30)}
+                  onSessionClick={handleOpenEditSession}
+                />
+              </div>
             )}
 
             <button
@@ -1080,7 +1118,7 @@ export function App() {
       </main>
 
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3 max-w-[92vw]">
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-3 max-w-[92vw] animate-toast-in">
           <span className="truncate">{toast.message}</span>
           {toast.undoAction && (
             <button
