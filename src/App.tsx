@@ -128,6 +128,18 @@ function loadInitialState(): AppState {
 type MainTab = 'calendar' | 'settlement' | 'students'
 type CalendarViewMode = 'day' | 'week' | 'month'
 
+const TAB_ORDER: Record<MainTab, number> = {
+  calendar: 0,
+  settlement: 1,
+  students: 2,
+}
+
+const VIEW_ORDER: Record<CalendarViewMode, number> = {
+  day: 0,
+  week: 1,
+  month: 2,
+}
+
 interface ActiveAlarmBanner {
   id: string
   kind: 'class' | 'tuition'
@@ -144,9 +156,22 @@ interface ToastState {
 export function App() {
   const [state, setState] = useState<AppState>(loadInitialState)
   const [activeTab, setActiveTab] = useState<MainTab>('calendar')
+  const [pageDirection, setPageDirection] = useState<'forward' | 'backward' | 'none'>('none')
   const [calendarView, setCalendarView] = useState<CalendarViewMode>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'day' : 'week',
   )
+
+  const switchMainTab = (next: MainTab) => {
+    if (next === activeTab) return
+    setPageDirection(TAB_ORDER[next] > TAB_ORDER[activeTab] ? 'forward' : 'backward')
+    setActiveTab(next)
+  }
+
+  const switchCalendarView = (next: CalendarViewMode) => {
+    if (next === calendarView) return
+    setNavDirection(VIEW_ORDER[next] > VIEW_ORDER[calendarView] ? 'right' : 'left')
+    setCalendarView(next)
+  }
 
   const [todayISO] = useState(() => formatDateISO(new Date()))
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
@@ -658,7 +683,7 @@ export function App() {
     } else if (!settlementStudentId && state.students[0]) {
       setSettlementStudentId(state.students[0].id)
     }
-    setActiveTab('settlement')
+    switchMainTab('settlement')
   }
 
   const handleSaveTemplate = (next: TemplateConfig) => {
@@ -730,8 +755,8 @@ export function App() {
           <nav className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button
               type="button"
-              onClick={() => setActiveTab('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              onClick={() => switchMainTab('calendar')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
                 activeTab === 'calendar'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -743,7 +768,7 @@ export function App() {
             <button
               type="button"
               onClick={() => handleOpenSettlementFor()}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
                 activeTab === 'settlement'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -754,8 +779,8 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('students')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              onClick={() => switchMainTab('students')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 active:scale-95 cursor-pointer ${
                 activeTab === 'students'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -908,7 +933,13 @@ export function App() {
 
       <main
         key={activeTab}
-        className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3 flex-1 space-y-2.5 animate-tab-enter"
+        className={`max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3 flex-1 space-y-2.5 ${
+          pageDirection === 'forward'
+            ? 'animate-page-forward'
+            : pageDirection === 'backward'
+              ? 'animate-page-backward'
+              : 'animate-tab-enter'
+        }`}
       >
         {activeTab === 'calendar' && (
           <>
@@ -959,7 +990,14 @@ export function App() {
                 </label>
               </div>
 
-              <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-xl shrink-0">
+              <div className="relative grid grid-cols-3 bg-slate-200/75 p-0.5 rounded-xl shrink-0">
+                <div
+                  aria-hidden="true"
+                  style={{
+                    transform: `translateX(${VIEW_ORDER[calendarView] * 100}%)`,
+                  }}
+                  className="absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/3)] bg-white rounded-lg shadow-xs transition-transform duration-250 ease-out pointer-events-none"
+                />
                 {(
                   [
                     { key: 'day', label: 'Ngày' },
@@ -970,11 +1008,9 @@ export function App() {
                   <button
                     key={v.key}
                     type="button"
-                    onClick={() => setCalendarView(v.key)}
-                    className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      calendarView === v.key
-                        ? 'bg-white text-indigo-700 shadow-xs'
-                        : 'text-slate-600'
+                    onClick={() => switchCalendarView(v.key)}
+                    className={`relative z-10 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                      calendarView === v.key ? 'text-indigo-700' : 'text-slate-600'
                     }`}
                   >
                     {v.label}
@@ -1054,7 +1090,7 @@ export function App() {
             <button
               type="button"
               onClick={() => handleOpenAddSession(formatDateISO(cursorDate), 17 * 60 + 30)}
-              className="sm:hidden fixed right-4 bottom-20 z-30 w-13 h-13 rounded-full bg-indigo-600 text-white shadow-lg flex items-center justify-center active:scale-95 transition cursor-pointer"
+              className="sm:hidden fixed right-4 bottom-20 z-30 w-13 h-13 rounded-full bg-indigo-600 text-white shadow-lg flex items-center justify-center active:scale-90 transition-transform duration-150 animate-fab-pop cursor-pointer"
               title="Thêm buổi học"
             >
               <Plus className="w-6 h-6" />
@@ -1135,42 +1171,65 @@ export function App() {
         </div>
       )}
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 px-2 pt-1.5 safe-bottom-nav">
-        <button
-          type="button"
-          onClick={() => setActiveTab('calendar')}
-          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'calendar' ? 'text-indigo-600' : 'text-slate-500'
-          }`}
-        >
-          <CalendarDays className="w-5 h-5" />
-          <span>Lịch</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => handleOpenSettlementFor()}
-          className={`relative flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'settlement' ? 'text-indigo-600' : 'text-slate-500'
-          }`}
-        >
-          <Receipt className="w-5 h-5" />
-          <span>Thanh toán</span>
-          {unpaidCurrentMonth.items.length > 0 && (
-            <span className="absolute top-0.5 right-6 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-              {unpaidCurrentMonth.items.length}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('students')}
-          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
-            activeTab === 'students' ? 'text-indigo-600' : 'text-slate-500'
-          }`}
-        >
-          <Users className="w-5 h-5" />
-          <span>Quản lý</span>
-        </button>
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 px-2 pt-1.5 safe-bottom-nav">
+        <div className="relative grid grid-cols-3">
+          <div
+            aria-hidden="true"
+            style={{
+              transform: `translateX(${TAB_ORDER[activeTab] * 100}%)`,
+            }}
+            className="absolute -top-1.5 left-0 w-1/3 flex justify-center transition-transform duration-300 ease-out pointer-events-none"
+          >
+            <span className="w-10 h-1 rounded-full bg-indigo-600" />
+          </div>
+          <button
+            type="button"
+            onClick={() => switchMainTab('calendar')}
+            className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold transition-all duration-200 active:scale-90 cursor-pointer ${
+              activeTab === 'calendar' ? 'text-indigo-600' : 'text-slate-500'
+            }`}
+          >
+            <CalendarDays
+              className={`w-5 h-5 transition-transform duration-200 ${
+                activeTab === 'calendar' ? 'scale-110' : ''
+              }`}
+            />
+            <span>Lịch</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOpenSettlementFor()}
+            className={`relative flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold transition-all duration-200 active:scale-90 cursor-pointer ${
+              activeTab === 'settlement' ? 'text-indigo-600' : 'text-slate-500'
+            }`}
+          >
+            <Receipt
+              className={`w-5 h-5 transition-transform duration-200 ${
+                activeTab === 'settlement' ? 'scale-110' : ''
+              }`}
+            />
+            <span>Thanh toán</span>
+            {unpaidCurrentMonth.items.length > 0 && (
+              <span className="absolute top-0.5 right-6 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {unpaidCurrentMonth.items.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMainTab('students')}
+            className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold transition-all duration-200 active:scale-90 cursor-pointer ${
+              activeTab === 'students' ? 'text-indigo-600' : 'text-slate-500'
+            }`}
+          >
+            <Users
+              className={`w-5 h-5 transition-transform duration-200 ${
+                activeTab === 'students' ? 'scale-110' : ''
+              }`}
+            />
+            <span>Quản lý</span>
+          </button>
+        </div>
       </nav>
 
       <SessionModal

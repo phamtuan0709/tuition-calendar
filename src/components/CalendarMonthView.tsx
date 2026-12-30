@@ -177,7 +177,10 @@ export function CalendarMonthView({
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 sm:hidden">
+      <div
+        key={selectedISO}
+        className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 sm:hidden animate-tab-enter"
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900">
             Lịch ngày {selectedDayNum}/{selectedMonthNum}

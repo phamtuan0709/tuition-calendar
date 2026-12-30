@@ -3,7 +3,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
   Circle,
   Code2,
   Copy,
@@ -549,6 +548,8 @@ export function SettlementPanel({
             className="bg-slate-200/75 border border-slate-300 rounded-2xl p-2 flex justify-center overflow-hidden"
           >
             <div
+              key={`${contextKey}-${sourceMode}-${notice.paymentDisplayMode}`}
+              className="animate-notice-refresh"
               style={{
                 width: `${820 * previewScale}px`,
                 height: `${noticeHeight * previewScale}px`,
@@ -743,7 +744,7 @@ export function SettlementPanel({
               <button
                 type="button"
                 onClick={() => setOpenSessionsAccordion((v) => !v)}
-                className="w-full px-4 py-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50"
+                className="w-full px-4 py-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50 transition-colors"
               >
                 <div>
                   <div className="text-sm font-bold text-slate-900">
@@ -753,81 +754,83 @@ export function SettlementPanel({
                     Thêm, sửa hoặc xóa nhanh buổi học của {selectedStudent.name}
                   </div>
                 </div>
-                {openSessionsAccordion ? (
-                  <ChevronUp className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
-                )}
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform duration-250 ${
+                    openSessionsAccordion ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
-              {openSessionsAccordion && (
-                <div className="px-4 pb-4 space-y-2 border-t border-slate-100 pt-3 animate-expand-in">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAddSessionForMonth(
-                        `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-01`,
-                      )
-                    }
-                    className="w-full py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Thêm buổi vào tháng {selectedMonth}
-                  </button>
+              <div className="accordion-grid" data-open={openSessionsAccordion}>
+                <div>
+                  <div className="px-4 pb-4 space-y-2 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAddSessionForMonth(
+                          `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-01`,
+                        )
+                      }
+                      className="w-full py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 active:scale-[0.98] transition inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Thêm buổi vào tháng {selectedMonth}
+                    </button>
 
-                  {summary.sessions.length === 0 ? (
-                    <div className="text-xs text-slate-400 text-center py-3">
-                      Chưa có buổi học nào trong tháng này.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
-                      {summary.sessions.map((s) => (
-                        <div
-                          key={s.id}
-                          className="py-2 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span
-                              className={`font-bold ${
-                                s.status === 'absent'
-                                  ? 'line-through text-slate-400'
-                                  : 'text-slate-800'
-                              }`}
-                            >
-                              Ngày {Number(s.date.split('-')[2])}/{selectedMonth}
-                            </span>
-                            <span className="text-slate-500 ml-1.5">
-                              {formatMinutes(s.startMinute)} •{' '}
-                              {s.status === 'absent'
-                                ? 'Nghỉ'
-                                : s.status === 'makeup'
-                                  ? `Bù${s.makeupForDate ? ` ngày ${s.makeupForDate}` : ''}`
-                                  : `${s.units} ca`}
-                            </span>
+                    {summary.sessions.length === 0 ? (
+                      <div className="text-xs text-slate-400 text-center py-3">
+                        Chưa có buổi học nào trong tháng này.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                        {summary.sessions.map((s) => (
+                          <div
+                            key={s.id}
+                            className="py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <span
+                                className={`font-bold ${
+                                  s.status === 'absent'
+                                    ? 'line-through text-slate-400'
+                                    : 'text-slate-800'
+                                }`}
+                              >
+                                Ngày {Number(s.date.split('-')[2])}/{selectedMonth}
+                              </span>
+                              <span className="text-slate-500 ml-1.5">
+                                {formatMinutes(s.startMinute)} •{' '}
+                                {s.status === 'absent'
+                                  ? 'Nghỉ'
+                                  : s.status === 'makeup'
+                                    ? `Bù${s.makeupForDate ? ` ngày ${s.makeupForDate}` : ''}`
+                                    : `${s.units} ca`}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onEditSession(s)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 cursor-pointer"
+                                title="Sửa buổi"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteSession(s.id)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                                title="Xóa buổi"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onEditSession(s)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 cursor-pointer"
-                              title="Sửa buổi"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteSession(s.id)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                              title="Xóa buổi"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -835,7 +838,7 @@ export function SettlementPanel({
             <button
               type="button"
               onClick={() => setOpenEditAccordion((v) => !v)}
-              className="w-full px-4 py-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50"
+              className="w-full px-4 py-3.5 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50 transition-colors"
             >
               <div>
                 <div className="text-sm font-bold text-slate-900">
@@ -845,15 +848,16 @@ export function SettlementPanel({
                   Đổi đơn giá, hạn đóng hoặc nhập tay không cần lịch
                 </div>
               </div>
-              {openEditAccordion ? (
-                <ChevronUp className="w-4 h-4 text-slate-400" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
-              )}
+              <ChevronDown
+                className={`w-4 h-4 text-slate-400 transition-transform duration-250 ${
+                  openEditAccordion ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
-            {openEditAccordion && (
-              <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3 animate-expand-in">
+            <div className="accordion-grid" data-open={openEditAccordion}>
+              <div>
+                <div className="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl flex-1">
                     <button
@@ -1058,8 +1062,9 @@ export function SettlementPanel({
                     className="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-xl"
                   />
                 </div>
+                </div>
               </div>
-            )}
+            </div>
           </div>
         </div>
       </div>

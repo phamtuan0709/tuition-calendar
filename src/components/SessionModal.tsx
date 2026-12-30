@@ -1,7 +1,6 @@
 import {
   Bell,
   ChevronDown,
-  ChevronUp,
   CopyPlus,
   MapPin,
   Plus,
@@ -621,15 +620,16 @@ function SessionModalInner({
                   className="w-full flex items-center justify-between py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                 >
                   <span>Tùy chọn thêm (thời lượng, giá, báo nhắc, ghi chú)</span>
-                  {showAdvanced ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-250 ${
+                      showAdvanced ? 'rotate-180' : ''
+                    }`}
+                  />
                 </button>
 
-                {showAdvanced && (
-                  <div className="mt-2.5 space-y-3 pb-1 animate-expand-in">
+                <div className="accordion-grid" data-open={showAdvanced}>
+                  <div>
+                    <div className="mt-2.5 space-y-3 pb-1">
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="min-w-0">
                         <label className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -717,7 +717,8 @@ function SessionModalInner({
                       />
                     </div>
                   </div>
-                )}
+                  </div>
+                </div>
               </div>
             </form>
 

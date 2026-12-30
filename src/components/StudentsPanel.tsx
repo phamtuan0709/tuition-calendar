@@ -65,6 +65,13 @@ interface StudentsPanelProps {
 
 type ManageSubTab = 'students' | 'locations' | 'subjects' | 'qr'
 
+const SUBTAB_ORDER: Record<ManageSubTab, number> = {
+  students: 0,
+  locations: 1,
+  subjects: 2,
+  qr: 3,
+}
+
 export function StudentsPanel({
   students,
   sessions,
@@ -91,6 +98,20 @@ export function StudentsPanel({
   onOpenSettlement,
 }: StudentsPanelProps) {
   const [subTab, setSubTab] = useState<ManageSubTab>('students')
+  const [subDir, setSubDir] = useState<'forward' | 'backward' | 'none'>('none')
+
+  const switchSubTab = (next: ManageSubTab) => {
+    if (next === subTab) return
+    setSubDir(SUBTAB_ORDER[next] > SUBTAB_ORDER[subTab] ? 'forward' : 'backward')
+    setSubTab(next)
+  }
+
+  const subAnimClass =
+    subDir === 'forward'
+      ? 'animate-page-forward'
+      : subDir === 'backward'
+        ? 'animate-page-backward'
+        : 'animate-tab-enter'
 
   const [editingStudent, setEditingStudent] = useState<Student | null>(null)
   const [showStudentModal, setShowStudentModal] = useState(false)
@@ -250,16 +271,21 @@ export function StudentsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-4 gap-1 p-1 bg-slate-200/70 rounded-2xl">
+      <div className="relative grid grid-cols-4 p-1 bg-slate-200/75 rounded-2xl">
+        <div
+          aria-hidden="true"
+          style={{
+            transform: `translateX(${SUBTAB_ORDER[subTab] * 100}%)`,
+          }}
+          className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] bg-white rounded-xl shadow-xs transition-transform duration-250 ease-out pointer-events-none"
+        />
         {subTabs.map((t) => (
           <button
             key={t.key}
             type="button"
-            onClick={() => setSubTab(t.key)}
-            className={`py-2 px-1.5 rounded-xl text-xs font-semibold transition cursor-pointer flex flex-col sm:flex-row items-center justify-center gap-1 ${
-              subTab === t.key
-                ? 'bg-white text-indigo-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+            onClick={() => switchSubTab(t.key)}
+            className={`relative z-10 py-2 px-1.5 rounded-xl text-xs font-semibold transition-colors duration-200 active:scale-95 cursor-pointer flex flex-col sm:flex-row items-center justify-center gap-1 ${
+              subTab === t.key ? 'text-indigo-700' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {t.icon}
@@ -270,7 +296,7 @@ export function StudentsPanel({
       </div>
 
       {subTab === 'students' && (
-        <div key="sub-students" className="space-y-4 animate-tab-enter">
+        <div key="sub-students" className={`space-y-4 ${subAnimClass}`}>
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -326,12 +352,13 @@ export function StudentsPanel({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {summaries.map(({ student: st, summary, paid }) => {
+            {summaries.map(({ student: st, summary, paid }, idx) => {
               const theme = COLOR_THEMES[st.color] ?? COLOR_THEMES.blue
               return (
                 <div
                   key={st.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3"
+                  style={{ animationDelay: `${Math.min(idx * 45, 240)}ms` }}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 space-y-3 animate-stagger-in"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
@@ -444,7 +471,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'locations' && (
-        <div key="sub-locations" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
+        <div key="sub-locations" className={`bg-white border border-slate-200 rounded-2xl p-4 space-y-4 ${subAnimClass}`}>
           <div>
             <h3 className="text-sm font-bold text-slate-900">Vị trí dạy</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -565,7 +592,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'subjects' && (
-        <div key="sub-subjects" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
+        <div key="sub-subjects" className={`bg-white border border-slate-200 rounded-2xl p-4 space-y-4 ${subAnimClass}`}>
           <div>
             <h3 className="text-sm font-bold text-slate-900">Danh mục môn học</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -686,7 +713,7 @@ export function StudentsPanel({
       )}
 
       {subTab === 'qr' && (
-        <div key="sub-qr" className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 animate-tab-enter">
+        <div key="sub-qr" className={`bg-white border border-slate-200 rounded-2xl p-4 space-y-4 ${subAnimClass}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Ảnh QR &amp; Số tài khoản</h3>
