@@ -1,4 +1,4 @@
-import { MapPin, Video } from 'lucide-react'
+import { ArrowUpDown, GripVertical, MapPin, Video } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LessonSession, Student } from '../types'
 import { COLOR_THEMES, getSessionTone } from '../utils/colors'
@@ -19,6 +19,12 @@ interface CalendarDayViewProps {
   todayISO: string
   onSlotClick: (dateISO: string, startMinute: number) => void
   onSessionClick: (session: LessonSession) => void
+  onQuickUpdateSessionTime: (
+    sessionId: string,
+    startMinute: number,
+    durationMinutes: number,
+    units: number,
+  ) => void
 }
 
 const SLOT_MINUTES = 30
@@ -31,6 +37,27 @@ function getCurrentMinuteOfDay(): number {
   return now.getHours() * 60 + now.getMinutes()
 }
 
+function formatDurationCompact(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m}p`
+  if (m === 0) return `${h}h`
+  return `${h}h${m}'`
+}
+
+interface ActiveDragState {
+  sessionId: string
+  mode: 'move' | 'resize'
+  originY: number
+  origStart: number
+  origDuration: number
+  origUnits: number
+  currentStart: number
+  currentDuration: number
+  currentUnits: number
+  moved: boolean
+}
+
 export function CalendarDayView({
   selectedDate,
   onSelectDate,
@@ -39,10 +66,13 @@ export function CalendarDayView({
   todayISO,
   onSlotClick,
   onSessionClick,
+  onQuickUpdateSessionTime,
 }: CalendarDayViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const suppressClickRef = useRef(false)
   const [nowMinute, setNowMinute] = useState(getCurrentMinuteOfDay)
+  const [drag, setDrag] = useState<ActiveDragState | null>(null)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMinute(getCurrentMinuteOfDay()), 60_000)
@@ -120,13 +150,112 @@ export function CalendarDayView({
     )
   }, [daySessions])
 
+  const startDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    session: LessonSession,
+    mode: 'move' | 'resize',
+  ) => {
+    e.stopPropagation()
+    e.preventDefault()
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // Ignore pointer capture errors
+    }
+    setDrag({
+      sessionId: session.id,
+      mode,
+      originY: e.clientY,
+      origStart: session.startMinute,
+      origDuration: session.durationMinutes,
+      origUnits: session.units,
+      currentStart: session.startMinute,
+      currentDuration: session.durationMinutes,
+      currentUnits: session.units,
+      moved: false,
+    })
+  }
+
+  const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!drag) return
+    e.stopPropagation()
+    const deltaY = e.clientY - drag.originY
+    const deltaSlots = Math.round(deltaY / SLOT_HEIGHT)
+
+    if (drag.mode === 'move') {
+      const maxStart = CALENDAR_END_MINUTE - drag.origDuration
+      const nextStart = Math.max(
+        CALENDAR_START_MINUTE,
+        Math.min(maxStart, drag.origStart + deltaSlots * SLOT_MINUTES),
+      )
+      setDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              currentStart: nextStart,
+              moved: prev.moved || Math.abs(deltaY) > 5 || nextStart !== prev.origStart,
+            }
+          : null,
+      )
+    } else {
+      const maxDur = CALENDAR_END_MINUTE - drag.origStart
+      const nextDur = Math.max(
+        30,
+        Math.min(maxDur, drag.origDuration + deltaSlots * SLOT_MINUTES),
+      )
+      const nextUnits = Math.max(0.5, Math.round((nextDur / 90) * 2) / 2)
+      setDrag((prev) =>
+        prev
+          ? {
+              ...prev,
+              currentDuration: nextDur,
+              currentUnits: nextUnits,
+              moved: prev.moved || Math.abs(deltaY) > 5 || nextDur !== prev.origDuration,
+            }
+          : null,
+      )
+    }
+  }
+
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!drag) return
+    e.stopPropagation()
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // Ignore
+    }
+    const finalDrag = drag
+    setDrag(null)
+
+    if (
+      finalDrag.currentStart !== finalDrag.origStart ||
+      finalDrag.currentDuration !== finalDrag.origDuration
+    ) {
+      suppressClickRef.current = true
+      window.setTimeout(() => {
+        suppressClickRef.current = false
+      }, 150)
+      onQuickUpdateSessionTime(
+        finalDrag.sessionId,
+        finalDrag.currentStart,
+        finalDrag.currentDuration,
+        finalDrag.currentUnits,
+      )
+    }
+  }
+
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (drag) return
     const t = e.touches[0]
     if (!t) return
     touchStartRef.current = { x: t.clientX, y: t.clientY }
   }
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (drag) return
     const start = touchStartRef.current
     touchStartRef.current = null
     const t = e.changedTouches[0]
@@ -195,39 +324,53 @@ export function CalendarDayView({
         })}
       </div>
 
-      <div className="px-3 py-2 bg-indigo-50/40 border-b border-slate-100 flex items-center gap-2 overflow-x-auto text-xs">
-        {activeDaySessions.length === 0 ? (
-          <span className="text-slate-500">
-            Ngày {selectedDate.getDate()}/{selectedDate.getMonth() + 1}: trống lịch • vuốt ngang để
-            đổi ngày
-          </span>
-        ) : (
-          <>
-            <span className="font-bold text-indigo-700 shrink-0">
-              {selectedISO === todayISO ? 'Hôm nay' : `${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}:{' '}
-              {activeDaySessions.length} buổi
+      <div className="px-3 py-2 bg-indigo-50/40 border-b border-slate-100 space-y-1.5">
+        <div className="flex items-center gap-2 overflow-x-auto text-xs">
+          {activeDaySessions.length === 0 ? (
+            <span className="text-slate-500">
+              Ngày {selectedDate.getDate()}/{selectedDate.getMonth() + 1}: trống lịch • chạm ô giờ
+              để thêm
             </span>
-            {activeDaySessions.map((s) => {
-              const st = studentsMap.get(s.studentId)
-              if (!st) return null
-              const theme = COLOR_THEMES[st.color] ?? COLOR_THEMES.blue
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => onSessionClick(s)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-medium shrink-0 hover:border-indigo-300 cursor-pointer"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: theme.swatch }}
-                  />
-                  <span>{formatMinutes(s.startMinute)}</span>
-                  <span className="font-bold">{st.name}</span>
-                </button>
-              )
-            })}
-          </>
+          ) : (
+            <>
+              <span className="font-bold text-indigo-700 shrink-0">
+                {selectedISO === todayISO
+                  ? 'Hôm nay'
+                  : `${selectedDate.getDate()}/${selectedDate.getMonth() + 1}`}
+                : {activeDaySessions.length} buổi
+              </span>
+              {activeDaySessions.map((s) => {
+                const st = studentsMap.get(s.studentId)
+                if (!st) return null
+                const theme = COLOR_THEMES[st.color] ?? COLOR_THEMES.blue
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => onSessionClick(s)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 font-medium shrink-0 hover:border-indigo-300 cursor-pointer"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: theme.swatch }}
+                    />
+                    <span>{formatMinutes(s.startMinute)}</span>
+                    <span className="font-bold">{st.name}</span>
+                  </button>
+                )
+              })}
+            </>
+          )}
+        </div>
+
+        {daySessions.length > 0 && (
+          <div className="flex items-center gap-1.5 text-[11px] text-indigo-700/90 font-medium">
+            <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Kéo nút <strong>⋮⋮</strong> để dời giờ • Kéo <strong>vạch đáy thẻ</strong> để chỉnh
+              giờ kết thúc
+            </span>
+          </div>
         )}
       </div>
 
@@ -256,6 +399,16 @@ export function CalendarDayView({
             <div className="absolute bottom-1 right-2 text-[10px] font-bold text-rose-500">
               22:30
             </div>
+            {showNowLine && (
+              <div
+                style={{ top: `${nowTopPx}px` }}
+                className="absolute right-1 -translate-y-1/2 z-20 pointer-events-none"
+              >
+                <span className="text-[10px] font-bold bg-rose-500 text-white px-1.5 py-0.5 rounded-md shadow-xs">
+                  {formatMinutes(nowMinute)}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="relative bg-white">
@@ -282,22 +435,25 @@ export function CalendarDayView({
                 className="absolute inset-x-0 z-20 pointer-events-none flex items-center"
               >
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500 -ml-1.5 shadow-xs" />
-                <div className="h-[2px] flex-1 bg-rose-500" />
-                <span className="text-[10px] font-bold bg-rose-500 text-white px-1.5 py-0.5 rounded-l-md">
-                  {formatMinutes(nowMinute)}
-                </span>
+                <div className="h-[2px] flex-1 bg-rose-500/80" />
               </div>
             )}
 
             {positioned.map(({ session, col, totalCols }) => {
               const student = studentsMap.get(session.studentId)
               if (!student) return null
-              const tone = getSessionTone(student.color, session)
-              const start = Math.max(CALENDAR_START_MINUTE, session.startMinute)
-              const end = Math.min(
-                CALENDAR_END_MINUTE,
-                session.startMinute + session.durationMinutes,
-              )
+
+              const isDraggingThis = drag?.sessionId === session.id
+              const liveStart = isDraggingThis ? drag.currentStart : session.startMinute
+              const liveDuration = isDraggingThis ? drag.currentDuration : session.durationMinutes
+              const liveUnits = isDraggingThis ? drag.currentUnits : session.units
+
+              const tone = getSessionTone(student.color, {
+                status: session.status,
+                units: liveUnits,
+              })
+              const start = Math.max(CALENDAR_START_MINUTE, liveStart)
+              const end = Math.min(CALENDAR_END_MINUTE, liveStart + liveDuration)
               const topPx = ((start - CALENDAR_START_MINUTE) / SLOT_MINUTES) * SLOT_HEIGHT + 2
               const heightPx = Math.max(
                 SLOT_HEIGHT - 4,
@@ -308,63 +464,103 @@ export function CalendarDayView({
               const loc = session.location || student.defaultLocation
 
               return (
-                <button
+                <div
                   key={session.id}
-                  type="button"
-                  onClick={() => onSessionClick(session)}
+                  onClick={() => {
+                    if (suppressClickRef.current) return
+                    onSessionClick(session)
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onSessionClick(session)
+                    }
+                  }}
                   style={{
                     top: `${topPx}px`,
                     height: `${heightPx}px`,
                     left: `calc(${leftPct}% + 6px)`,
                     width: `calc(${widthPct}% - 12px)`,
                     backgroundColor: tone.bg,
-                    borderColor: tone.border,
+                    borderColor: isDraggingThis ? '#4f46e5' : tone.border,
                     borderStyle: tone.borderStyle,
                     color: tone.text,
                   }}
-                  className="absolute z-10 rounded-xl border-[1.5px] px-3 py-2 text-left shadow-xs hover:brightness-95 transition cursor-pointer flex flex-col justify-between overflow-hidden"
+                  className={`absolute rounded-xl border-[1.5px] pl-3 pr-1.5 pt-1.5 pb-4 text-left flex flex-col justify-between select-none cursor-pointer ${
+                    isDraggingThis
+                      ? 'z-30 shadow-xl ring-2 ring-indigo-500/70 opacity-95'
+                      : 'z-10 shadow-xs hover:brightness-95 transition-[filter,box-shadow]'
+                  }`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-sm font-bold truncate ${
+                  {isDraggingThis && (
+                    <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[11px] font-bold shadow-md whitespace-nowrap pointer-events-none z-40">
+                      {formatMinutes(liveStart)} – {formatMinutes(liveStart + liveDuration)} •{' '}
+                      {formatDurationCompact(liveDuration)} ({liveUnits}{' '}
+                      {student.billingUnit === 'ca' ? 'ca' : 'buổi'})
+                    </div>
+                  )}
+
+                  <div className="flex items-start justify-between gap-1.5 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`text-sm font-bold truncate ${
+                            tone.lineThrough ? 'line-through' : ''
+                          }`}
+                        >
+                          {student.name}
+                        </span>
+                        <span
+                          style={{
+                            backgroundColor: tone.badgeBg,
+                            color: tone.badgeText,
+                          }}
+                          className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0"
+                        >
+                          {session.status === 'absent'
+                            ? 'Nghỉ'
+                            : session.status === 'makeup'
+                              ? `Học bù${session.makeupForDate ? ` ngày ${session.makeupForDate}` : ''}`
+                              : liveUnits >= 2
+                                ? `${liveUnits} ca gộp`
+                                : `${liveUnits} ca`}
+                        </span>
+                      </div>
+                      <div
+                        style={{ color: tone.subText }}
+                        className={`text-xs font-medium mt-0.5 truncate ${
                           tone.lineThrough ? 'line-through' : ''
                         }`}
                       >
-                        {student.name}
-                      </span>
-                      <span
-                        style={{
-                          backgroundColor: tone.badgeBg,
-                          color: tone.badgeText,
-                        }}
-                        className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
-                      >
-                        {session.status === 'absent'
-                          ? 'Nghỉ'
-                          : session.status === 'makeup'
-                            ? `Học bù${session.makeupForDate ? ` ngày ${session.makeupForDate}` : ''}`
-                            : session.units >= 2
-                              ? `${session.units} ca gộp`
-                              : '1 ca'}
-                      </span>
+                        {formatMinutes(liveStart)} – {formatMinutes(liveStart + liveDuration)} •{' '}
+                        {student.subject}
+                      </div>
                     </div>
+
                     <div
-                      style={{ color: tone.subText }}
-                      className={`text-xs font-medium mt-0.5 ${
-                        tone.lineThrough ? 'line-through' : ''
-                      }`}
+                      onPointerDown={(e) => startDrag(e, session, 'move')}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Giữ và kéo lên/xuống để dời giờ"
+                      style={{
+                        backgroundColor: tone.badgeBg,
+                        color: tone.badgeText,
+                      }}
+                      className="touch-none cursor-grab active:cursor-grabbing px-1.5 py-1.5 rounded-lg flex items-center gap-0.5 shrink-0 opacity-90 hover:opacity-100"
                     >
-                      {formatMinutes(session.startMinute)} –{' '}
-                      {formatMinutes(session.startMinute + session.durationMinutes)} •{' '}
-                      {student.subject}
+                      <GripVertical className="w-4 h-4" />
+                      <span className="text-[10px] font-bold hidden sm:inline">Dời</span>
                     </div>
                   </div>
 
-                  {heightPx >= 72 && (
+                  {heightPx >= 78 && (
                     <div
                       style={{ color: tone.subText }}
-                      className="flex items-center gap-1.5 text-xs opacity-90 truncate"
+                      className="flex items-center gap-1.5 text-xs opacity-90 truncate pr-2"
                     >
                       {student.deliveryMode === 'zoom' ? (
                         <Video className="w-3.5 h-3.5 shrink-0" />
@@ -376,7 +572,22 @@ export function CalendarDayView({
                       </span>
                     </div>
                   )}
-                </button>
+
+                  <div
+                    onPointerDown={(e) => startDrag(e, session, 'resize')}
+                    onPointerMove={moveDrag}
+                    onPointerUp={endDrag}
+                    onPointerCancel={endDrag}
+                    onClick={(e) => e.stopPropagation()}
+                    title="Kéo mép dưới lên/xuống để chỉnh giờ kết thúc"
+                    className="touch-none cursor-ns-resize absolute inset-x-0 bottom-0 h-4 flex items-center justify-center rounded-b-xl group"
+                  >
+                    <span
+                      style={{ backgroundColor: tone.border }}
+                      className="w-11 h-1 rounded-full opacity-55 group-hover:opacity-100 transition-opacity"
+                    />
+                  </div>
+                </div>
               )
             })}
           </div>
@@ -384,8 +595,8 @@ export function CalendarDayView({
       </div>
 
       <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-        <span>Chạm ô giờ để thêm • Vuốt ngang đổi ngày</span>
-        <span className="font-medium text-slate-600">07:00 – 22:30</span>
+        <span>Chạm thẻ để sửa • Kéo ⋮⋮ dời giờ • Kéo đáy đổi thời lượng</span>
+        <span className="font-medium text-slate-600 shrink-0 ml-2">07:00 – 22:30</span>
       </div>
     </div>
   )

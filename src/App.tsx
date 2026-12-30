@@ -673,6 +673,32 @@ export function App() {
     })
   }
 
+  const handleQuickUpdateSessionTime = (
+    sessionId: string,
+    startMinute: number,
+    durationMinutes: number,
+    units: number,
+  ) => {
+    const original = state.sessions.find((s) => s.id === sessionId)
+    if (!original) return
+    const stName = studentsMap.get(original.studentId)?.name ?? 'học sinh'
+    setState((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === sessionId ? { ...s, startMinute, durationMinutes, units } : s,
+      ),
+    }))
+    showToast(
+      `Đã đổi giờ ${stName}: ${formatMinutes(startMinute)}–${formatMinutes(startMinute + durationMinutes)}`,
+      () => {
+        setState((prev) => ({
+          ...prev,
+          sessions: prev.sessions.map((s) => (s.id === sessionId ? original : s)),
+        }))
+      },
+    )
+  }
+
   const handleAddLocation = (loc: string) => {
     const trimmed = loc.trim()
     if (!trimmed) return
@@ -1260,6 +1286,7 @@ export function App() {
                 todayISO={todayISO}
                 onSlotClick={handleOpenAddSession}
                 onSessionClick={handleOpenEditSession}
+                onQuickUpdateSessionTime={handleQuickUpdateSessionTime}
               />
             )}
 

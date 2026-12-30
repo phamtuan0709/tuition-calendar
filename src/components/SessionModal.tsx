@@ -1,6 +1,7 @@
 import {
   Bell,
   ChevronDown,
+  Clock,
   CopyPlus,
   MapPin,
   Plus,
@@ -47,20 +48,22 @@ const WEEKDAY_BTNS = [
   { day: 0, label: 'CN' },
 ]
 
-const DURATION_OPTIONS = [
-  { minutes: 30, label: '30 phút' },
-  { minutes: 60, label: '1 giờ' },
-  { minutes: 90, label: "1h30' (1 ca)" },
-  { minutes: 120, label: '2 giờ' },
-  { minutes: 150, label: "2h30'" },
-  { minutes: 180, label: '3 giờ (2 ca)' },
-  { minutes: 210, label: "3h30'" },
-  { minutes: 240, label: '4 giờ' },
-]
-
 const START_TIME_OPTIONS: number[] = []
 for (let m = CALENDAR_START_MINUTE; m <= CALENDAR_END_MINUTE - 30; m += 30) {
   START_TIME_OPTIONS.push(m)
+}
+
+function formatDurationLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m}p`
+  if (m === 0) return `${h}h`
+  return `${h}h${m}'`
+}
+
+function suggestUnitsFromDuration(durationMinutes: number): number {
+  const raw = durationMinutes / 90
+  return Math.max(0.5, Math.round(raw * 2) / 2)
 }
 
 export function SessionModal(props: SessionModalProps) {
@@ -88,8 +91,7 @@ function SessionModalInner({
       editingSession &&
         (editingSession.rateOverride !== undefined ||
           editingSession.note ||
-          editingSession.reminderMinutesOverride !== undefined ||
-          (editingSession.durationMinutes !== 90 && editingSession.durationMinutes !== 180)),
+          editingSession.reminderMinutesOverride !== undefined),
     ),
   )
 
@@ -134,6 +136,16 @@ function SessionModalInner({
     [students, studentId],
   )
 
+  const endMinute = Math.min(CALENDAR_END_MINUTE, startMinute + durationMinutes)
+
+  const endTimeOptions = useMemo(() => {
+    const opts: number[] = []
+    for (let m = startMinute + 30; m <= CALENDAR_END_MINUTE; m += 30) {
+      opts.push(m)
+    }
+    return opts
+  }, [startMinute])
+
   const handleStudentChange = (nextId: string) => {
     setStudentId(nextId)
     const st = students.find((s) => s.id === nextId)
@@ -154,15 +166,17 @@ function SessionModalInner({
   const handleStartMinuteChange = (nextStart: number) => {
     setStartMinute(nextStart)
     if (nextStart + durationMinutes > CALENDAR_END_MINUTE) {
-      setDurationMinutes(Math.max(30, CALENDAR_END_MINUTE - nextStart))
+      const clampedDur = Math.max(30, CALENDAR_END_MINUTE - nextStart)
+      setDurationMinutes(clampedDur)
+      setUnits(suggestUnitsFromDuration(clampedDur))
     }
   }
 
-  const handleDurationChange = (nextDur: number) => {
+  const handleEndMinuteChange = (nextEnd: number) => {
+    const safeEnd = Math.min(CALENDAR_END_MINUTE, Math.max(startMinute + 30, nextEnd))
+    const nextDur = safeEnd - startMinute
     setDurationMinutes(nextDur)
-    if (startMinute + nextDur > CALENDAR_END_MINUTE) {
-      setStartMinute(Math.max(CALENDAR_START_MINUTE, CALENDAR_END_MINUTE - nextDur))
-    }
+    setUnits(suggestUnitsFromDuration(nextDur))
   }
 
   const handleAddInlineLocation = () => {
@@ -186,7 +200,6 @@ function SessionModalInner({
     [batchYear, batchMonth, batchWeekdays],
   )
 
-  const endMinute = Math.min(CALENDAR_END_MINUTE, startMinute + durationMinutes)
   const theme = COLOR_THEMES[selectedStudent?.color ?? 'blue'] ?? COLOR_THEMES.blue
 
   const buildSinglePayload = (overrideDate?: string): Omit<LessonSession, 'id'> => {
@@ -264,7 +277,8 @@ function SessionModalInner({
               {editingSession ? 'Sửa buổi học' : 'Thêm buổi học'}
             </h2>
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
-              {formatMinutes(startMinute)}–{formatMinutes(endMinute)}
+              {formatDurationLabel(endMinute - startMinute)} • {units}{' '}
+              {selectedStudent?.billingUnit === 'ca' ? 'ca' : 'buổi'}
             </span>
           </div>
           <button
@@ -341,39 +355,21 @@ function SessionModalInner({
               </div>
 
               {mode === 'single' ? (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                      Ngày học
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full min-w-0 px-2.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-white"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                      Giờ bắt đầu
-                    </label>
-                    <select
-                      value={startMinute}
-                      onChange={(e) => handleStartMinuteChange(Number(e.target.value))}
-                      className="w-full min-w-0 px-2.5 py-2.5 text-sm border border-slate-200 rounded-xl bg-white"
-                    >
-                      {START_TIME_OPTIONS.map((m) => (
-                        <option key={m} value={m}>
-                          {formatMinutes(m)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Ngày học
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full min-w-0 px-3 py-2.5 text-sm font-medium border border-slate-200 rounded-xl bg-white"
+                  />
                 </div>
               ) : (
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <div className="min-w-0">
                       <label className="block text-[10px] font-semibold text-slate-500 mb-1">
                         Tháng
@@ -381,7 +377,7 @@ function SessionModalInner({
                       <select
                         value={batchMonth}
                         onChange={(e) => setBatchMonth(Number(e.target.value))}
-                        className="w-full min-w-0 px-2 py-2 text-sm border border-slate-200 rounded-xl bg-white"
+                        className="w-full min-w-0 px-2.5 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                       >
                         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                           <option key={m} value={m}>
@@ -398,24 +394,8 @@ function SessionModalInner({
                         type="number"
                         value={batchYear}
                         onChange={(e) => setBatchYear(Number(e.target.value) || 2026)}
-                        className="w-full min-w-0 px-2 py-2 text-sm border border-slate-200 rounded-xl bg-white"
+                        className="w-full min-w-0 px-2.5 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                       />
-                    </div>
-                    <div className="min-w-0">
-                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">
-                        Bắt đầu
-                      </label>
-                      <select
-                        value={startMinute}
-                        onChange={(e) => handleStartMinuteChange(Number(e.target.value))}
-                        className="w-full min-w-0 px-2 py-2 text-sm border border-slate-200 rounded-xl bg-white"
-                      >
-                        {START_TIME_OPTIONS.map((m) => (
-                          <option key={m} value={m}>
-                            {formatMinutes(m)}
-                          </option>
-                        ))}
-                      </select>
                     </div>
                   </div>
 
@@ -455,51 +435,99 @@ function SessionModalInner({
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Số ca học
-                </label>
+              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                    Khung giờ học (tối đa 22:30)
+                  </span>
+                  <span className="text-xs font-semibold text-indigo-700">
+                    {formatMinutes(startMinute)} → {formatMinutes(endMinute)}
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => applyQuickShift(1)}
-                    style={
-                      units === 1 && durationMinutes === 90
-                        ? {
-                            backgroundColor: theme.normal.bg,
-                            borderColor: theme.normal.border,
-                            color: theme.normal.text,
-                          }
-                        : undefined
-                    }
-                    className={`py-2.5 px-3 rounded-xl border-[1.5px] text-sm font-bold transition cursor-pointer ${
-                      units === 1 && durationMinutes === 90
-                        ? ''
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    1 ca (1h30&apos;)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyQuickShift(2)}
-                    style={
-                      units === 2 && durationMinutes === 180
-                        ? {
-                            backgroundColor: theme.double.bg,
-                            borderColor: theme.double.border,
-                            color: theme.double.text,
-                          }
-                        : undefined
-                    }
-                    className={`py-2.5 px-3 rounded-xl border-[1.5px] text-sm font-bold transition cursor-pointer ${
-                      units === 2 && durationMinutes === 180
-                        ? ''
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    2 ca gộp (3h)
-                  </button>
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Giờ bắt đầu
+                    </label>
+                    <select
+                      value={startMinute}
+                      onChange={(e) => handleStartMinuteChange(Number(e.target.value))}
+                      className="w-full min-w-0 px-2.5 py-2.5 text-sm font-bold border border-slate-200 rounded-xl bg-white"
+                    >
+                      {START_TIME_OPTIONS.map((m) => (
+                        <option key={m} value={m}>
+                          {formatMinutes(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Giờ kết thúc
+                    </label>
+                    <select
+                      value={endMinute}
+                      onChange={(e) => handleEndMinuteChange(Number(e.target.value))}
+                      className="w-full min-w-0 px-2.5 py-2.5 text-sm font-bold border border-slate-200 rounded-xl bg-white"
+                    >
+                      {endTimeOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {formatMinutes(m)} ({formatDurationLabel(m - startMinute)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-medium text-slate-500 mb-1.5">
+                    Chọn nhanh theo ca:
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => applyQuickShift(1)}
+                      style={
+                        units === 1 && durationMinutes === 90
+                          ? {
+                              backgroundColor: theme.normal.bg,
+                              borderColor: theme.normal.border,
+                              color: theme.normal.text,
+                            }
+                          : undefined
+                      }
+                      className={`py-2 px-3 rounded-xl border-[1.5px] text-xs font-bold transition active:scale-95 cursor-pointer ${
+                        units === 1 && durationMinutes === 90
+                          ? ''
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      1 ca (1h30&apos;)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickShift(2)}
+                      style={
+                        units === 2 && durationMinutes === 180
+                          ? {
+                              backgroundColor: theme.double.bg,
+                              borderColor: theme.double.border,
+                              color: theme.double.text,
+                            }
+                          : undefined
+                      }
+                      className={`py-2 px-3 rounded-xl border-[1.5px] text-xs font-bold transition active:scale-95 cursor-pointer ${
+                        units === 2 && durationMinutes === 180
+                          ? ''
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      2 ca gộp (3h)
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -619,7 +647,7 @@ function SessionModalInner({
                   onClick={() => setShowAdvanced((v) => !v)}
                   className="w-full flex items-center justify-between py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                 >
-                  <span>Tùy chọn thêm (thời lượng, giá, báo nhắc, ghi chú)</span>
+                  <span>Tùy chọn thêm (số ca tính tiền, giá, báo nhắc, ghi chú)</span>
                   <ChevronDown
                     className={`w-4 h-4 transition-transform duration-250 ${
                       showAdvanced ? 'rotate-180' : ''
@@ -630,93 +658,75 @@ function SessionModalInner({
                 <div className="accordion-grid" data-open={showAdvanced}>
                   <div>
                     <div className="mt-2.5 space-y-3 pb-1">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="min-w-0">
-                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                          Số ca tính tiền
-                        </label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0.5"
-                          max="6"
-                          value={units}
-                          onChange={(e) => setUnits(Math.max(0.5, Number(e.target.value) || 1))}
-                          className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl"
-                        />
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                            Số ca / buổi tính tiền
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="6"
+                            value={units}
+                            onChange={(e) => setUnits(Math.max(0.5, Number(e.target.value) || 1))}
+                            className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                            Giá riêng (mặc định {formatCurrency(selectedStudent?.defaultRate ?? 200000)}đ)
+                          </label>
+                          <input
+                            type="number"
+                            step="10000"
+                            min="0"
+                            value={rateInput}
+                            onChange={(e) => setRateInput(e.target.value)}
+                            placeholder={String(selectedStudent?.defaultRate ?? 200000)}
+                            className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                          />
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                          Thời lượng
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1 inline-flex items-center gap-1">
+                          <Bell className="w-3 h-3 text-indigo-500" /> Nhắc giờ cho riêng buổi này
                         </label>
                         <select
-                          value={durationMinutes}
-                          onChange={(e) => handleDurationChange(Number(e.target.value))}
-                          className="w-full min-w-0 px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
+                          value={reminderChoice}
+                          onChange={(e) => setReminderChoice(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                         >
-                          {DURATION_OPTIONS.map((opt) => (
-                            <option key={opt.minutes} value={opt.minutes}>
-                              {opt.label}
-                            </option>
-                          ))}
+                          <option value="default">
+                            Theo mặc định (
+                            {notificationSettings.minutesBefore === 0
+                              ? 'Đúng giờ vào ca'
+                              : `Trước ${notificationSettings.minutesBefore} phút`}
+                            )
+                          </option>
+                          <option value="0">Đúng giờ vào ca (0 phút)</option>
+                          <option value="5">Trước 5 phút</option>
+                          <option value="10">Trước 10 phút</option>
+                          <option value="15">Trước 15 phút</option>
+                          <option value="30">Trước 30 phút</option>
+                          <option value="off">Tắt thông báo buổi này</option>
                         </select>
                       </div>
-                    </div>
 
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1 inline-flex items-center gap-1">
-                        <Bell className="w-3 h-3 text-indigo-500" /> Nhắc giờ cho riêng buổi này
-                      </label>
-                      <select
-                        value={reminderChoice}
-                        onChange={(e) => setReminderChoice(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
-                      >
-                        <option value="default">
-                          Theo mặc định (
-                          {notificationSettings.minutesBefore === 0
-                            ? 'Đúng giờ vào ca'
-                            : `Trước ${notificationSettings.minutesBefore} phút`}
-                          )
-                        </option>
-                        <option value="0">Đúng giờ vào ca (0 phút)</option>
-                        <option value="5">Trước 5 phút</option>
-                        <option value="10">Trước 10 phút</option>
-                        <option value="15">Trước 15 phút</option>
-                        <option value="30">Trước 30 phút</option>
-                        <option value="off">Tắt thông báo buổi này</option>
-                      </select>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                          Ghi chú
+                        </label>
+                        <input
+                          type="text"
+                          value={note}
+                          onChange={(e) => setNote(e.target.value)}
+                          placeholder="Ghi chú buổi học..."
+                          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                        />
+                      </div>
                     </div>
-
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Giá riêng buổi này (để trống ={' '}
-                        {formatCurrency(selectedStudent?.defaultRate ?? 200000)}đ)
-                      </label>
-                      <input
-                        type="number"
-                        step="10000"
-                        min="0"
-                        value={rateInput}
-                        onChange={(e) => setRateInput(e.target.value)}
-                        placeholder={String(selectedStudent?.defaultRate ?? 200000)}
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                        Ghi chú
-                      </label>
-                      <input
-                        type="text"
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder="Ghi chú buổi học..."
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
-                      />
-                    </div>
-                  </div>
                   </div>
                 </div>
               </div>
