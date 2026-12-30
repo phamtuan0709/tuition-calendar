@@ -1,11 +1,21 @@
-import type { AppState, LessonSession, Student, TemplateConfig } from '../types'
+import type {
+  AppState,
+  LessonSession,
+  PaymentMethodProfile,
+  Student,
+  TemplateConfig,
+} from '../types'
 
 export const DEFAULT_TEMPLATE: TemplateConfig = {
   centerName: 'CƠ SỞ BỒI DƯỠNG VĂN HÓA LỚP HỌC SỐ',
   address: 'Địa chỉ: Số nhà 2B, Ngõ 14 Hồ Đắc Di – Đống Đa - Hà Nội',
   zaloContact: 'Lê Minh Phương 0857625586/',
+  showZaloLine: true,
   defaultDuePattern: '29, 30, 31 tháng {month} năm {year}.',
   closingText: 'Trân trọng cảm ơn quý phụ huynh!',
+  defaultPaymentDisplayMode: 'zalo_only',
+  defaultPaymentMethodId: undefined,
+  defaultQrSize: 'md',
 }
 
 export const DEFAULT_LOCATIONS: string[] = [
@@ -13,6 +23,25 @@ export const DEFAULT_LOCATIONS: string[] = [
   'Zoom Online',
   'Nhà học sinh',
   'Phòng học tầng 2',
+]
+
+export const DEFAULT_SUBJECTS: string[] = [
+  'Toán',
+  'Vật Lý',
+  'Hóa Học',
+  'Tiếng Anh',
+  'Ngữ Văn',
+]
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodProfile[] = [
+  {
+    id: 'pm-bank-default',
+    label: 'STK mẫu (chỉnh sửa để dùng)',
+    type: 'bank_text',
+    bankName: 'Vietcombank',
+    accountNumber: '0123456789',
+    accountHolder: 'LE MINH PHUONG',
+  },
 ]
 
 export const SEED_STUDENTS: Student[] = [
@@ -26,7 +55,7 @@ export const SEED_STUDENTS: Student[] = [
     defaultScheduleLabel: 'Các ngày học',
     defaultLocation: 'Cơ sở Hồ Đắc Di',
     color: 'blue',
-    notes: 'Học gộp ca (mỗi ca 1h30\')',
+    notes: "Học gộp ca (mỗi ca 1h30')",
   },
   {
     id: 'st-quynh-hoa',
@@ -89,6 +118,8 @@ export const SEED_APP_STATE: AppState = {
   students: SEED_STUDENTS,
   sessions: SEED_SESSIONS,
   locations: DEFAULT_LOCATIONS,
+  subjects: DEFAULT_SUBJECTS,
+  paymentMethods: DEFAULT_PAYMENT_METHODS,
   template: DEFAULT_TEMPLATE,
   payments: {},
 }

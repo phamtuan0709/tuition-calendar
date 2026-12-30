@@ -12,6 +12,8 @@ export type DeliveryMode = 'offline' | 'zoom'
 export type BillingUnit = 'buoi' | 'ca'
 export type SessionStatus = 'normal' | 'makeup' | 'absent'
 export type SessionTypeFilter = 'normal_1' | 'double_2' | 'makeup' | 'absent'
+export type PaymentDisplayMode = 'zalo_only' | 'bank_text' | 'qr_image'
+export type QrSize = 'sm' | 'md' | 'lg'
 
 export interface Student {
   id: string
@@ -40,18 +42,34 @@ export interface LessonSession {
   note?: string
 }
 
+export interface PaymentMethodProfile {
+  id: string
+  label: string
+  type: 'bank_text' | 'qr_image'
+  bankName?: string
+  accountNumber?: string
+  accountHolder?: string
+  qrImageDataUrl?: string
+  qrCaption?: string
+}
+
 export interface TemplateConfig {
   centerName: string
   address: string
   zaloContact: string
+  showZaloLine: boolean
   defaultDuePattern: string
   closingText: string
+  defaultPaymentDisplayMode: PaymentDisplayMode
+  defaultPaymentMethodId?: string
+  defaultQrSize: QrSize
 }
 
 export interface PaymentStatusRecord {
   paid: boolean
   paidAt?: string
   amount?: number
+  note?: string
 }
 
 export interface CalendarFilters {
@@ -82,6 +100,12 @@ export interface NoticeData {
   transferContent: string
   dueDateText: string
   zaloContact: string
+  showZaloLine: boolean
+  paymentDisplayMode: PaymentDisplayMode
+  bankInfoText: string
+  qrImageDataUrl: string
+  qrCaption: string
+  qrSize: QrSize
   closingText: string
 }
 
@@ -89,6 +113,8 @@ export interface AppState {
   students: Student[]
   sessions: LessonSession[]
   locations: string[]
+  subjects: string[]
+  paymentMethods: PaymentMethodProfile[]
   template: TemplateConfig
   payments: Record<string, PaymentStatusRecord>
 }

@@ -2,6 +2,7 @@ import type {
   CalendarFilters,
   LessonSession,
   NoticeData,
+  PaymentMethodProfile,
   SessionTypeFilter,
   Student,
   TemplateConfig,
@@ -223,6 +224,16 @@ export function formatDuePattern(pattern: string, month: number, year: number): 
     .replace(/\{year\}/g, String(year))
 }
 
+export function formatPaymentBankText(pm?: PaymentMethodProfile): string {
+  if (!pm) return ''
+  const parts = [
+    pm.bankName?.trim(),
+    pm.accountNumber?.trim() ? `STK: ${pm.accountNumber.trim()}` : '',
+    pm.accountHolder?.trim() ? `CTK: ${pm.accountHolder.trim()}` : '',
+  ].filter(Boolean)
+  return parts.join(' – ')
+}
+
 export function buildNoticeFromSessions(
   student: Student,
   allSessions: LessonSession[],
@@ -232,6 +243,7 @@ export function buildNoticeFromSessions(
   options?: {
     rateOverride?: number
     dueDateText?: string
+    paymentMethods?: PaymentMethodProfile[]
   },
 ): NoticeData {
   const effectiveRate =
@@ -304,6 +316,15 @@ export function buildNoticeFromSessions(
   const dueDateText =
     options?.dueDateText ?? formatDuePattern(template.defaultDuePattern, month, year)
 
+  const methods = options?.paymentMethods ?? []
+  const defaultMethod =
+    methods.find((m) => m.id === template.defaultPaymentMethodId) ??
+    (template.defaultPaymentDisplayMode === 'qr_image'
+      ? methods.find((m) => m.type === 'qr_image')
+      : template.defaultPaymentDisplayMode === 'bank_text'
+        ? methods.find((m) => m.type === 'bank_text')
+        : undefined)
+
   return {
     centerName: template.centerName,
     address: template.address,
@@ -322,6 +343,18 @@ export function buildNoticeFromSessions(
     transferContent: `Tiền học tháng ${month} của con ${student.name}`,
     dueDateText,
     zaloContact: template.zaloContact,
+    showZaloLine: template.showZaloLine ?? true,
+    paymentDisplayMode: template.defaultPaymentDisplayMode ?? 'zalo_only',
+    bankInfoText: formatPaymentBankText(
+      defaultMethod?.type === 'bank_text' ? defaultMethod : undefined,
+    ),
+    qrImageDataUrl:
+      defaultMethod?.type === 'qr_image' ? (defaultMethod.qrImageDataUrl ?? '') : '',
+    qrCaption:
+      defaultMethod?.type === 'qr_image'
+        ? (defaultMethod.qrCaption ?? 'Quét mã QR chuyển khoản')
+        : 'Quét mã QR chuyển khoản',
+    qrSize: template.defaultQrSize ?? 'md',
     closingText: template.closingText,
   }
 }
@@ -338,6 +371,25 @@ export function escapeHtml(str: string): string {
 export function generateStandaloneNoticeHtml(data: NoticeData): string {
   const countSub = data.countSubLabel
     ? `<div style="font-size:18px;font-weight:400;margin-top:2px;">${escapeHtml(data.countSubLabel)}</div>`
+    : ''
+
+  const qrPx = data.qrSize === 'sm' ? 140 : data.qrSize === 'lg' ? 220 : 178
+  const showQr = data.paymentDisplayMode === 'qr_image' && Boolean(data.qrImageDataUrl)
+  const showBank = data.paymentDisplayMode === 'bank_text' && Boolean(data.bankInfoText.trim())
+
+  const bankBullet = showBank
+    ? `<li>• <i><b>Thông tin chuyển khoản:</b></i> &nbsp;<b>${escapeHtml(data.bankInfoText)}</b></li>`
+    : ''
+
+  const zaloBullet = data.showZaloLine
+    ? `<li>• <i>Mọi trao đổi riêng về Học phí và ảnh chuyển khoản quý phụ huynh nhắn tin cho zalo: ${escapeHtml(data.zaloContact)}</i></li>`
+    : ''
+
+  const qrBlock = showQr
+    ? `<div style="flex-shrink:0;text-align:center;margin-left:18px;padding:8px;background:#ffffff;border:1px solid #d6d3cb;border-radius:6px;">
+        <img src="${data.qrImageDataUrl}" alt="QR chuyển khoản" style="width:${qrPx}px;height:${qrPx}px;object-fit:contain;display:block;margin:0 auto;" />
+        ${data.qrCaption ? `<div style="font-size:15px;font-weight:700;margin-top:6px;color:#222;max-width:${qrPx}px;">${escapeHtml(data.qrCaption)}</div>` : ''}
+      </div>`
     : ''
 
   return `<!doctype html>
@@ -368,7 +420,8 @@ export function generateStandaloneNoticeHtml(data: NoticeData): string {
   td { border: 1.5px solid #222222; padding: 14px 16px; font-size: 23px; font-weight: 700; vertical-align: middle; }
   td.left { width: 36.5%; text-align: center; }
   td.month-cell { text-align: left; vertical-align: top; padding-top: 16px; height: 86px; }
-  .bullets { margin: 14px 0 0 0; padding: 0; list-style: none; font-size: 22px; }
+  .footer-flex { display: flex; align-items: flex-start; justify-content: space-between; margin-top: 14px; }
+  .bullets { margin: 0; padding: 0; list-style: none; font-size: 22px; flex: 1; }
   .bullets li { margin-bottom: 10px; padding-left: 22px; text-indent: -18px; }
   .red { color: #a12622; }
   .closing { text-align: right; font-size: 23px; font-weight: 700; margin-top: 14px; padding-right: 12px; }
@@ -403,11 +456,15 @@ export function generateStandaloneNoticeHtml(data: NoticeData): string {
         <td>${formatCurrency(data.totalAmount)} đồng</td>
       </tr>
     </table>
-    <ul class="bullets">
-      <li>• <i><b>Nội dung ghi:</b></i> &nbsp;<b class="red">${escapeHtml(data.transferContent)}</b></li>
-      <li>• <i>Kính nhờ bố/mẹ hoàn thành vào các ngày:</i> &nbsp;<i class="red"><b>${escapeHtml(data.dueDateText)}</b></i></li>
-      <li>• <i>Mọi trao đổi riêng về Học phí và ảnh chuyển khoản quý phụ huynh nhắn tin cho zalo: ${escapeHtml(data.zaloContact)}</i></li>
-    </ul>
+    <div class="footer-flex">
+      <ul class="bullets">
+        <li>• <i><b>Nội dung ghi:</b></i> &nbsp;<b class="red">${escapeHtml(data.transferContent)}</b></li>
+        <li>• <i>Kính nhờ bố/mẹ hoàn thành vào các ngày:</i> &nbsp;<i class="red"><b>${escapeHtml(data.dueDateText)}</b></i></li>
+        ${bankBullet}
+        ${zaloBullet}
+      </ul>
+      ${qrBlock}
+    </div>
     <div class="closing">${escapeHtml(data.closingText)}</div>
   </div>
 </body>

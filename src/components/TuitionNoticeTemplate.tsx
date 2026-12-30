@@ -8,6 +8,11 @@ interface TuitionNoticeTemplateProps {
 
 export const TuitionNoticeTemplate = forwardRef<HTMLDivElement, TuitionNoticeTemplateProps>(
   function TuitionNoticeTemplate({ data }, ref) {
+    const qrPx = data.qrSize === 'sm' ? 140 : data.qrSize === 'lg' ? 220 : 178
+    const showQr = data.paymentDisplayMode === 'qr_image' && Boolean(data.qrImageDataUrl)
+    const showBank =
+      data.paymentDisplayMode === 'bank_text' && Boolean(data.bankInfoText.trim())
+
     return (
       <div
         ref={ref}
@@ -227,31 +232,92 @@ export const TuitionNoticeTemplate = forwardRef<HTMLDivElement, TuitionNoticeTem
           </tbody>
         </table>
 
-        <div style={{ marginTop: '12px', fontSize: '22px', lineHeight: 1.48 }}>
-          <div style={{ marginBottom: '8px', paddingLeft: '22px', textIndent: '-18px' }}>
-            <span>• </span>
-            <span style={{ fontWeight: 700, fontStyle: 'italic' }}>Nội dung ghi:</span>
-            <span>&nbsp;&nbsp;</span>
-            <span style={{ color: '#9e2621', fontWeight: 700 }}>{data.transferContent}</span>
+        <div
+          style={{
+            marginTop: '14px',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: '16px',
+          }}
+        >
+          <div style={{ flex: 1, fontSize: '22px', lineHeight: 1.48 }}>
+            <div style={{ marginBottom: '8px', paddingLeft: '22px', textIndent: '-18px' }}>
+              <span>• </span>
+              <span style={{ fontWeight: 700, fontStyle: 'italic' }}>Nội dung ghi:</span>
+              <span>&nbsp;&nbsp;</span>
+              <span style={{ color: '#9e2621', fontWeight: 700 }}>{data.transferContent}</span>
+            </div>
+
+            <div style={{ marginBottom: '8px', paddingLeft: '22px', textIndent: '-18px' }}>
+              <span>• </span>
+              <span style={{ fontStyle: 'italic' }}>
+                Kính nhờ bố/mẹ hoàn thành vào các ngày:{' '}
+              </span>
+              <span style={{ color: '#9e2621', fontWeight: 700, fontStyle: 'italic' }}>
+                {data.dueDateText}
+              </span>
+            </div>
+
+            {showBank && (
+              <div style={{ marginBottom: '8px', paddingLeft: '22px', textIndent: '-18px' }}>
+                <span>• </span>
+                <span style={{ fontWeight: 700, fontStyle: 'italic' }}>
+                  Thông tin chuyển khoản:{' '}
+                </span>
+                <span style={{ fontWeight: 700 }}>{data.bankInfoText}</span>
+              </div>
+            )}
+
+            {data.showZaloLine && (
+              <div style={{ paddingLeft: '22px', textIndent: '-18px' }}>
+                <span>• </span>
+                <span style={{ fontStyle: 'italic' }}>
+                  Mọi trao đổi riêng về Học phí và ảnh chuyển khoản quý phụ huynh nhắn tin cho
+                  zalo: {data.zaloContact}
+                </span>
+              </div>
+            )}
           </div>
 
-          <div style={{ marginBottom: '8px', paddingLeft: '22px', textIndent: '-18px' }}>
-            <span>• </span>
-            <span style={{ fontStyle: 'italic' }}>
-              Kính nhờ bố/mẹ hoàn thành vào các ngày:{' '}
-            </span>
-            <span style={{ color: '#9e2621', fontWeight: 700, fontStyle: 'italic' }}>
-              {data.dueDateText}
-            </span>
-          </div>
-
-          <div style={{ paddingLeft: '22px', textIndent: '-18px' }}>
-            <span>• </span>
-            <span style={{ fontStyle: 'italic' }}>
-              Mọi trao đổi riêng về Học phí và ảnh chuyển khoản quý phụ huynh nhắn tin cho zalo:{' '}
-              {data.zaloContact}
-            </span>
-          </div>
+          {showQr && (
+            <div
+              style={{
+                flexShrink: 0,
+                backgroundColor: '#ffffff',
+                border: '1px solid #d4d1c9',
+                borderRadius: '6px',
+                padding: '8px',
+                textAlign: 'center',
+              }}
+            >
+              <img
+                src={data.qrImageDataUrl}
+                alt="QR chuyển khoản"
+                style={{
+                  width: `${qrPx}px`,
+                  height: `${qrPx}px`,
+                  objectFit: 'contain',
+                  display: 'block',
+                  margin: '0 auto',
+                }}
+              />
+              {data.qrCaption && (
+                <div
+                  style={{
+                    fontSize: '15px',
+                    fontWeight: 700,
+                    marginTop: '6px',
+                    color: '#222222',
+                    maxWidth: `${qrPx}px`,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {data.qrCaption}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div

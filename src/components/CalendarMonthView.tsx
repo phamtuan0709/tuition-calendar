@@ -1,7 +1,7 @@
 import { MapPin, Plus } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { LessonSession, Student } from '../types'
-import { getSessionTone } from '../utils/colors'
+import { COLOR_THEMES, getSessionTone } from '../utils/colors'
 import { formatDateISO, formatMinutes, getMonthDaysGrid } from '../utils/tuition'
 
 interface CalendarMonthViewProps {
@@ -14,7 +14,7 @@ interface CalendarMonthViewProps {
   onSessionClick: (session: LessonSession) => void
 }
 
-const WEEKDAY_LABELS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']
+const WEEKDAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 
 export function CalendarMonthView({
   year,
@@ -26,6 +26,10 @@ export function CalendarMonthView({
   onSessionClick,
 }: CalendarMonthViewProps) {
   const days = useMemo(() => getMonthDaysGrid(year, month), [year, month])
+  const [selectedISO, setSelectedISO] = useState<string>(() => {
+    const prefix = `${year}-${String(month).padStart(2, '0')}-`
+    return todayISO.startsWith(prefix) ? todayISO : `${prefix}01`
+  })
 
   const sessionsByDate = useMemo(() => {
     const map = new Map<string, LessonSession[]>()
@@ -40,152 +44,214 @@ export function CalendarMonthView({
     return map
   }, [sessions])
 
-  const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`
-  const monthSessions = useMemo(
-    () => sessions.filter((s) => s.date.startsWith(monthPrefix)),
-    [sessions, monthPrefix],
-  )
-  const billableCount = monthSessions.filter((s) => s.status !== 'absent').length
-  const totalUnits = monthSessions
-    .filter((s) => s.status !== 'absent')
-    .reduce((sum, s) => sum + s.units, 0)
-  const absentCount = monthSessions.filter((s) => s.status === 'absent').length
+  const selectedDaySessions = sessionsByDate.get(selectedISO) ?? []
+  const selectedDayNum = Number(selectedISO.split('-')[2])
+  const selectedMonthNum = Number(selectedISO.split('-')[1])
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="font-semibold text-slate-700">
-            Thống kê tháng {month}/{year} (theo bộ lọc):
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
-            {billableCount} buổi dạy
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-            {totalUnits} ca / đơn vị tính phí
-          </span>
-          {absentCount > 0 && (
-            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium">
-              {absentCount} buổi nghỉ
-            </span>
-          )}
-        </div>
-        <span className="text-slate-400">Bấm dấu + ở từng ngày để thêm lịch (kể cả ngày tương lai)</span>
-      </div>
-
-      <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/70">
-        {WEEKDAY_LABELS.map((label) => (
-          <div
-            key={label}
-            className="py-2 text-center text-xs font-semibold text-slate-600 border-r last:border-r-0 border-slate-200"
-          >
-            {label}
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-7">
-        {days.map((date) => {
-          const iso = formatDateISO(date)
-          const isCurrentMonth = date.getMonth() + 1 === month
-          const isToday = iso === todayISO
-          const daySessions = sessionsByDate.get(iso) ?? []
-
-          return (
+    <div className="space-y-3">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+        <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50">
+          {WEEKDAY_LABELS.map((label) => (
             <div
-              key={iso}
-              className={`min-h-[118px] p-1.5 border-r border-b border-slate-200 flex flex-col gap-1 transition group ${
-                isCurrentMonth ? 'bg-white' : 'bg-slate-50/60'
-              } ${isToday ? 'ring-2 ring-inset ring-indigo-400/70 bg-indigo-50/20' : ''}`}
+              key={label}
+              className="py-2 text-center text-xs font-semibold text-slate-500"
             >
-              <div className="flex items-center justify-between">
-                <span
-                  className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
-                    isToday
-                      ? 'bg-indigo-600 text-white'
-                      : isCurrentMonth
-                        ? 'text-slate-800'
-                        : 'text-slate-400'
-                  }`}
-                >
-                  {date.getDate()}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onAddForDate(iso)}
-                  title={`Thêm buổi học ngày ${date.getDate()}/${date.getMonth() + 1}`}
-                  className="opacity-60 group-hover:opacity-100 p-0.5 rounded hover:bg-indigo-100 text-slate-500 hover:text-indigo-700 transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {label}
+            </div>
+          ))}
+        </div>
 
-              <div className="space-y-1 flex-1">
-                {daySessions.map((session) => {
-                  const student = studentsMap.get(session.studentId)
-                  if (!student) return null
-                  const tone = getSessionTone(student.color, session)
-                  const loc = session.location || student.defaultLocation
+        <div className="grid grid-cols-7">
+          {days.map((date) => {
+            const iso = formatDateISO(date)
+            const isCurrentMonth = date.getMonth() + 1 === month
+            const isToday = iso === todayISO
+            const isSelected = iso === selectedISO
+            const daySessions = sessionsByDate.get(iso) ?? []
 
-                  return (
-                    <button
-                      key={session.id}
-                      type="button"
-                      onClick={() => onSessionClick(session)}
-                      style={{
-                        backgroundColor: tone.bg,
-                        borderColor: tone.border,
-                        borderStyle: tone.borderStyle,
-                        color: tone.text,
-                      }}
-                      className="w-full text-left px-1.5 py-1 rounded-md border text-[11px] leading-tight hover:brightness-95 transition cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-1">
+            return (
+              <div
+                key={iso}
+                onClick={() => setSelectedISO(iso)}
+                className={`min-h-[62px] sm:min-h-[106px] p-1 sm:p-1.5 border-r border-b border-slate-100 flex flex-col gap-1 transition cursor-pointer group ${
+                  isCurrentMonth ? 'bg-white' : 'bg-slate-50/50'
+                } ${isSelected ? 'bg-indigo-50/60 ring-2 ring-inset ring-indigo-500/70' : ''}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold ${
+                      isToday
+                        ? 'bg-indigo-600 text-white'
+                        : isCurrentMonth
+                          ? 'text-slate-800'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {date.getDate()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onAddForDate(iso)
+                    }}
+                    className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-indigo-100 text-slate-400 hover:text-indigo-700 cursor-pointer"
+                    title="Thêm lịch"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex sm:hidden flex-wrap gap-1 px-0.5">
+                  {daySessions.slice(0, 6).map((session) => {
+                    const st = studentsMap.get(session.studentId)
+                    if (!st) return null
+                    const theme = COLOR_THEMES[st.color] ?? COLOR_THEMES.blue
+                    const bg =
+                      session.status === 'absent'
+                        ? theme.absent.border
+                        : session.status === 'makeup'
+                          ? theme.makeup.border
+                          : session.units >= 2
+                            ? theme.double.bg
+                            : theme.swatch
+                    return (
+                      <span
+                        key={session.id}
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: bg }}
+                      />
+                    )
+                  })}
+                </div>
+
+                <div className="hidden sm:block space-y-1 flex-1">
+                  {daySessions.map((session) => {
+                    const student = studentsMap.get(session.studentId)
+                    if (!student) return null
+                    const tone = getSessionTone(student.color, session)
+
+                    return (
+                      <button
+                        key={session.id}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onSessionClick(session)
+                        }}
+                        style={{
+                          backgroundColor: tone.bg,
+                          borderColor: tone.border,
+                          borderStyle: tone.borderStyle,
+                          color: tone.text,
+                        }}
+                        className="w-full text-left px-1.5 py-0.5 rounded-md border text-[11px] leading-tight hover:brightness-95 transition cursor-pointer flex items-center justify-between gap-1"
+                      >
                         <span
-                          className={`font-bold truncate ${
+                          className={`font-semibold truncate ${
                             tone.lineThrough ? 'line-through' : ''
                           }`}
                         >
                           {student.name}
                         </span>
-                        <span
-                          style={{
-                            backgroundColor: tone.badgeBg,
-                            color: tone.badgeText,
-                          }}
-                          className="text-[9px] font-bold px-1 rounded shrink-0"
-                        >
+                        <span className="text-[9px] font-bold shrink-0 opacity-85">
                           {session.status === 'absent'
                             ? 'Nghỉ'
                             : session.status === 'makeup'
-                              ? `Bù${session.makeupForDate ? ` ${session.makeupForDate}` : ''}`
+                              ? 'Bù'
                               : session.units >= 2
-                                ? `${session.units} ca`
-                                : '1 ca'}
+                                ? `${session.units}c`
+                                : formatMinutes(session.startMinute)}
                         </span>
-                      </div>
-                      <div
-                        style={{ color: tone.subText }}
-                        className="text-[10px] truncate flex items-center justify-between gap-1 mt-0.5"
-                      >
-                        <span>
-                          {formatMinutes(session.startMinute)}–
-                          {formatMinutes(session.startMinute + session.durationMinutes)}
-                        </span>
-                        {loc && (
-                          <span className="inline-flex items-center gap-0.5 truncate max-w-[80px] opacity-85">
-                            <MapPin className="w-2.5 h-2.5 shrink-0" />
-                            <span className="truncate">{loc}</span>
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  )
-                })}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5 sm:hidden">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">
+            Lịch ngày {selectedDayNum}/{selectedMonthNum}
+          </h3>
+          <button
+            type="button"
+            onClick={() => onAddForDate(selectedISO)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 text-white cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Thêm buổi
+          </button>
+        </div>
+
+        {selectedDaySessions.length === 0 ? (
+          <p className="text-xs text-slate-400 py-3 text-center">
+            Chưa có lịch dạy ngày này.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {selectedDaySessions.map((session) => {
+              const student = studentsMap.get(session.studentId)
+              if (!student) return null
+              const tone = getSessionTone(student.color, session)
+              const loc = session.location || student.defaultLocation
+              return (
+                <button
+                  key={session.id}
+                  type="button"
+                  onClick={() => onSessionClick(session)}
+                  style={{
+                    backgroundColor: tone.bg,
+                    borderColor: tone.border,
+                    borderStyle: tone.borderStyle,
+                    color: tone.text,
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl border-[1.5px] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div
+                      className={`text-sm font-bold truncate ${
+                        tone.lineThrough ? 'line-through' : ''
+                      }`}
+                    >
+                      {student.name} • {student.subject}
+                    </div>
+                    <div
+                      style={{ color: tone.subText }}
+                      className="text-xs mt-0.5 flex items-center gap-2"
+                    >
+                      <span>
+                        {formatMinutes(session.startMinute)}–
+                        {formatMinutes(session.startMinute + session.durationMinutes)}
+                      </span>
+                      {loc && (
+                        <span className="inline-flex items-center gap-0.5 truncate">
+                          <MapPin className="w-3 h-3 shrink-0" /> {loc}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span
+                    style={{ backgroundColor: tone.badgeBg, color: tone.badgeText }}
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                  >
+                    {session.status === 'absent'
+                      ? 'Nghỉ'
+                      : session.status === 'makeup'
+                        ? `Bù${session.makeupForDate ? ` ${session.makeupForDate}` : ''}`
+                        : session.units >= 2
+                          ? `${session.units} ca`
+                          : '1 ca'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -3,13 +3,13 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Columns3,
   Plus,
   Receipt,
   Settings,
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { CalendarDayView } from './components/CalendarDayView'
 import { CalendarMonthView } from './components/CalendarMonthView'
 import { CalendarWeekView } from './components/CalendarWeekView'
 import { FilterBar } from './components/FilterBar'
@@ -17,11 +17,18 @@ import { SessionModal } from './components/SessionModal'
 import { SettingsModal } from './components/SettingsModal'
 import { SettlementPanel } from './components/SettlementPanel'
 import { StudentsPanel } from './components/StudentsPanel'
-import { DEFAULT_LOCATIONS, SEED_APP_STATE } from './data/seed'
+import {
+  DEFAULT_LOCATIONS,
+  DEFAULT_PAYMENT_METHODS,
+  DEFAULT_SUBJECTS,
+  DEFAULT_TEMPLATE,
+  SEED_APP_STATE,
+} from './data/seed'
 import type {
   AppState,
   CalendarFilters,
   LessonSession,
+  PaymentMethodProfile,
   Student,
   TemplateConfig,
 } from './types'
@@ -51,7 +58,14 @@ function loadInitialState(): AppState {
         Array.isArray(parsed.locations) && parsed.locations.length > 0
           ? parsed.locations
           : DEFAULT_LOCATIONS,
-      template: parsed.template,
+      subjects:
+        Array.isArray(parsed.subjects) && parsed.subjects.length > 0
+          ? parsed.subjects
+          : DEFAULT_SUBJECTS,
+      paymentMethods: Array.isArray(parsed.paymentMethods)
+        ? parsed.paymentMethods
+        : DEFAULT_PAYMENT_METHODS,
+      template: { ...DEFAULT_TEMPLATE, ...parsed.template },
       payments: parsed.payments ?? {},
     }
   } catch {
@@ -60,15 +74,17 @@ function loadInitialState(): AppState {
 }
 
 type MainTab = 'calendar' | 'settlement' | 'students'
+type CalendarViewMode = 'day' | 'week' | 'month'
 
 export function App() {
   const [state, setState] = useState<AppState>(loadInitialState)
   const [activeTab, setActiveTab] = useState<MainTab>('calendar')
-  const [calendarView, setCalendarView] = useState<'week' | 'month'>('week')
+  const [calendarView, setCalendarView] = useState<CalendarViewMode>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'day' : 'week',
+  )
 
   const [todayISO] = useState(() => formatDateISO(new Date()))
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date())
-
   const [filters, setFilters] = useState<CalendarFilters>(EMPTY_FILTERS)
 
   const [sessionModalOpen, setSessionModalOpen] = useState(false)
@@ -88,7 +104,7 @@ export function App() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota errors
     }
   }, [state])
 
@@ -111,7 +127,9 @@ export function App() {
   )
 
   const handlePrevPeriod = () => {
-    if (calendarView === 'week') {
+    if (calendarView === 'day') {
+      setCursorDate((d) => addDays(d, -1))
+    } else if (calendarView === 'week') {
       setCursorDate((d) => addDays(d, -7))
     } else {
       setCursorDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))
@@ -119,7 +137,9 @@ export function App() {
   }
 
   const handleNextPeriod = () => {
-    if (calendarView === 'week') {
+    if (calendarView === 'day') {
+      setCursorDate((d) => addDays(d, 1))
+    } else if (calendarView === 'week') {
       setCursorDate((d) => addDays(d, 7))
     } else {
       setCursorDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))
@@ -154,10 +174,7 @@ export function App() {
         }
       }
       const id = `s-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      return {
-        ...prev,
-        sessions: [...prev.sessions, { ...payload, id }],
-      }
+      return { ...prev, sessions: [...prev.sessions, { ...payload, id }] }
     })
   }
 
@@ -167,10 +184,7 @@ export function App() {
         ...item,
         id: `s-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       }))
-      return {
-        ...prev,
-        sessions: [...prev.sessions, ...created],
-      }
+      return { ...prev, sessions: [...prev.sessions, ...created] }
     })
   }
 
@@ -190,11 +204,124 @@ export function App() {
     })
   }
 
+  const handleRenameLocation = (oldName: string, newName: string) => {
+    const trimmed = newName.trim()
+    if (!trimmed || trimmed === oldName) return
+    setState((prev) => ({
+      ...prev,
+      locations: Array.from(
+        new Set(prev.locations.map((l) => (l === oldName ? trimmed : l))),
+      ),
+      students: prev.students.map((st) =>
+        st.defaultLocation === oldName ? { ...st, defaultLocation: trimmed } : st,
+      ),
+      sessions: prev.sessions.map((s) =>
+        s.location === oldName ? { ...s, location: trimmed } : s,
+      ),
+    }))
+  }
+
   const handleRemoveLocation = (loc: string) => {
     setState((prev) => ({
       ...prev,
       locations: prev.locations.filter((x) => x !== loc),
     }))
+  }
+
+  const handleAddSubject = (sub: string) => {
+    const trimmed = sub.trim()
+    if (!trimmed) return
+    setState((prev) => {
+      if (prev.subjects.includes(trimmed)) return prev
+      return { ...prev, subjects: [...prev.subjects, trimmed] }
+    })
+  }
+
+  const handleRenameSubject = (oldName: string, newName: string) => {
+    const trimmed = newName.trim()
+    if (!trimmed || trimmed === oldName) return
+    setState((prev) => ({
+      ...prev,
+      subjects: Array.from(
+        new Set(prev.subjects.map((s) => (s === oldName ? trimmed : s))),
+      ),
+      students: prev.students.map((st) =>
+        st.subject === oldName ? { ...st, subject: trimmed } : st,
+      ),
+    }))
+  }
+
+  const handleRemoveSubject = (sub: string) => {
+    setState((prev) => ({
+      ...prev,
+      subjects: prev.subjects.filter((x) => x !== sub),
+    }))
+  }
+
+  const handleSavePaymentMethod = (
+    payload: Omit<PaymentMethodProfile, 'id'>,
+    existingId?: string,
+  ) => {
+    setState((prev) => {
+      if (existingId) {
+        return {
+          ...prev,
+          paymentMethods: prev.paymentMethods.map((m) =>
+            m.id === existingId ? { ...payload, id: existingId } : m,
+          ),
+        }
+      }
+      const id = `pm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      return {
+        ...prev,
+        paymentMethods: [...prev.paymentMethods, { ...payload, id }],
+      }
+    })
+  }
+
+  const handleDeletePaymentMethod = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      paymentMethods: prev.paymentMethods.filter((m) => m.id !== id),
+      template:
+        prev.template.defaultPaymentMethodId === id
+          ? { ...prev.template, defaultPaymentMethodId: undefined }
+          : prev.template,
+    }))
+  }
+
+  const handleSetDefaultPaymentMethod = (pm: PaymentMethodProfile) => {
+    setState((prev) => ({
+      ...prev,
+      template: {
+        ...prev.template,
+        defaultPaymentDisplayMode: pm.type,
+        defaultPaymentMethodId: pm.id,
+      },
+    }))
+  }
+
+  const handleQuickSaveQrProfile = (
+    qrDataUrl: string,
+    label: string,
+  ): PaymentMethodProfile => {
+    const created: PaymentMethodProfile = {
+      id: `pm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      type: 'qr_image',
+      qrImageDataUrl: qrDataUrl,
+      qrCaption: 'Quét mã QR chuyển khoản',
+    }
+    setState((prev) => ({
+      ...prev,
+      paymentMethods: [...prev.paymentMethods, created],
+      template: {
+        ...prev.template,
+        defaultPaymentDisplayMode: 'qr_image',
+        defaultPaymentMethodId: created.id,
+      },
+    }))
+    return created
   }
 
   const handleSaveStudent = (payload: Omit<Student, 'id'>, existingId?: string) => {
@@ -208,10 +335,7 @@ export function App() {
         }
       }
       const id = `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-      return {
-        ...prev,
-        students: [...prev.students, { ...payload, id }],
-      }
+      return { ...prev, students: [...prev.students, { ...payload, id }] }
     })
   }
 
@@ -231,8 +355,7 @@ export function App() {
   ) => {
     const key = getPaymentKey(studentId, year, month)
     setState((prev) => {
-      const current = prev.payments[key]
-      const nextPaid = !current?.paid
+      const nextPaid = !prev.payments[key]?.paid
       return {
         ...prev,
         payments: {
@@ -264,29 +387,29 @@ export function App() {
     setState((prev) => ({ ...prev, template: next }))
   }
 
+  const periodTitle =
+    calendarView === 'day'
+      ? `Ngày ${cursorDate.getDate()}/${currentMonth}/${currentYear}`
+      : calendarView === 'week'
+        ? `${weekStart.getDate()}/${weekStart.getMonth() + 1} – ${weekEnd.getDate()}/${weekEnd.getMonth() + 1}`
+        : `Tháng ${currentMonth}/${currentYear}`
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div className="max-w-[1440px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-              <CalendarIcon className="w-5 h-5" />
+    <div className="min-h-screen bg-slate-50 flex flex-col pb-20 md:pb-6">
+      <header className="bg-white/95 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-3.5 sm:px-5 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <CalendarIcon className="w-4 h-4" />
             </div>
-            <div>
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
-                Lịch Dạy &amp; Học Phí
-              </h1>
-              <p className="text-[11px] text-slate-500">
-                Lớp Học Số • 30p/ô đến 22:30 • Xuất phiếu HTML → Ảnh
-              </p>
-            </div>
+            <h1 className="text-base font-bold text-slate-900 truncate">Lớp Học Số</h1>
           </div>
 
-          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <nav className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setActiveTab('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'calendar'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -298,76 +421,67 @@ export function App() {
             <button
               type="button"
               onClick={() => handleOpenSettlementFor()}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'settlement'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Receipt className="w-4 h-4" />
-              Thanh toán &amp; Phiếu
+              Thanh toán
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('students')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 activeTab === 'students'
                   ? 'bg-white text-indigo-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Users className="w-4 h-4" />
-              Học sinh &amp; Vị trí
+              Quản lý
             </button>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleOpenAddSession(formatDateISO(cursorDate), 17 * 60 + 30)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Thêm lịch
             </button>
             <button
               type="button"
-              onClick={() => handleOpenSettlementFor()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer"
-            >
-              <Receipt className="w-4 h-4" />
-              Thanh toán
-            </button>
-            <button
-              type="button"
               onClick={() => setSettingsOpen(true)}
-              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition cursor-pointer"
-              title="Cài đặt mẫu phiếu & Sao lưu"
+              className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+              title="Cài đặt"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-5 h-5" />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-[1440px] w-full mx-auto px-4 py-4 flex-1 space-y-3.5">
+      <main className="max-w-6xl w-full mx-auto px-3.5 sm:px-5 py-3.5 flex-1 space-y-3">
         {activeTab === 'calendar' && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setCursorDate(new Date())}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Hôm nay
                 </button>
-                <div className="inline-flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <button
                     type="button"
                     onClick={handlePrevPeriod}
                     className="p-1.5 hover:bg-slate-100 text-slate-600 cursor-pointer"
-                    title="Trước"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -375,61 +489,53 @@ export function App() {
                     type="button"
                     onClick={handleNextPeriod}
                     className="p-1.5 hover:bg-slate-100 text-slate-600 border-l border-slate-200 cursor-pointer"
-                    title="Sau"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
-
-                <h2 className="text-sm sm:text-base font-bold text-slate-900 ml-1">
-                  {calendarView === 'week'
-                    ? `Tuần ${weekStart.getDate()}/${weekStart.getMonth() + 1} – ${weekEnd.getDate()}/${weekEnd.getMonth() + 1}/${weekEnd.getFullYear()}`
-                    : `Tháng ${currentMonth} / ${currentYear}`}
-                </h2>
-
-                <input
-                  type="date"
-                  value={formatDateISO(cursorDate)}
-                  onChange={(e) => {
-                    if (!e.target.value) return
-                    const [y, m, d] = e.target.value.split('-').map(Number)
-                    setCursorDate(new Date(y, m - 1, d))
-                  }}
-                  title="Nhảy nhanh tới ngày bất kỳ (kể cả tương lai)"
-                  className="ml-1 px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white text-slate-600"
-                />
+                <label className="relative inline-flex items-center cursor-pointer ml-1 px-2 py-1 rounded-lg hover:bg-slate-200/60 transition">
+                  <span className="text-sm font-bold text-slate-900">{periodTitle}</span>
+                  <input
+                    type="date"
+                    value={formatDateISO(cursorDate)}
+                    onChange={(e) => {
+                      if (!e.target.value) return
+                      const [y, m, d] = e.target.value.split('-').map(Number)
+                      setCursorDate(new Date(y, m - 1, d))
+                    }}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    title="Chạm để chọn ngày bất kỳ"
+                  />
+                </label>
               </div>
 
-              <div className="inline-flex items-center bg-white border border-slate-200 p-0.5 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setCalendarView('week')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    calendarView === 'week'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Columns3 className="w-3.5 h-3.5" />
-                  Tuần (30p)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCalendarView('month')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    calendarView === 'month'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5" />
-                  Tháng
-                </button>
+              <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-xl">
+                {(
+                  [
+                    { key: 'day', label: 'Ngày' },
+                    { key: 'week', label: 'Tuần' },
+                    { key: 'month', label: 'Tháng' },
+                  ] as { key: CalendarViewMode; label: string }[]
+                ).map((v) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => setCalendarView(v.key)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      calendarView === v.key
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
               </div>
             </div>
 
             <FilterBar
               students={state.students}
+              subjects={state.subjects}
               locations={state.locations}
               filters={filters}
               onChange={setFilters}
@@ -437,7 +543,19 @@ export function App() {
               totalAllCount={state.sessions.length}
             />
 
-            {calendarView === 'week' ? (
+            {calendarView === 'day' && (
+              <CalendarDayView
+                selectedDate={cursorDate}
+                onSelectDate={setCursorDate}
+                sessions={filteredSessions}
+                studentsMap={studentsMap}
+                todayISO={todayISO}
+                onSlotClick={handleOpenAddSession}
+                onSessionClick={handleOpenEditSession}
+              />
+            )}
+
+            {calendarView === 'week' && (
               <CalendarWeekView
                 weekStart={weekStart}
                 sessions={filteredSessions}
@@ -446,7 +564,9 @@ export function App() {
                 onSlotClick={handleOpenAddSession}
                 onSessionClick={handleOpenEditSession}
               />
-            ) : (
+            )}
+
+            {calendarView === 'month' && (
               <CalendarMonthView
                 year={currentYear}
                 month={currentMonth}
@@ -457,6 +577,15 @@ export function App() {
                 onSessionClick={handleOpenEditSession}
               />
             )}
+
+            <button
+              type="button"
+              onClick={() => handleOpenAddSession(formatDateISO(cursorDate), 17 * 60 + 30)}
+              className="sm:hidden fixed right-4 bottom-20 z-30 w-13 h-13 rounded-full bg-indigo-600 text-white shadow-lg flex items-center justify-center active:scale-95 transition cursor-pointer"
+              title="Thêm buổi học"
+            >
+              <Plus className="w-6 h-6" />
+            </button>
           </>
         )}
 
@@ -464,6 +593,7 @@ export function App() {
           <SettlementPanel
             students={state.students}
             sessions={state.sessions}
+            paymentMethods={state.paymentMethods}
             template={state.template}
             payments={state.payments}
             selectedYear={settlementYear}
@@ -475,6 +605,10 @@ export function App() {
             }}
             onChangeStudentId={setSettlementStudentId}
             onTogglePaid={handleTogglePaid}
+            onEditSession={handleOpenEditSession}
+            onDeleteSession={handleDeleteSession}
+            onAddSessionForMonth={(dateISO) => handleOpenAddSession(dateISO, 17 * 60 + 30)}
+            onQuickSaveQrProfile={handleQuickSaveQrProfile}
           />
         )}
 
@@ -483,6 +617,9 @@ export function App() {
             students={state.students}
             sessions={state.sessions}
             locations={state.locations}
+            subjects={state.subjects}
+            paymentMethods={state.paymentMethods}
+            template={state.template}
             payments={state.payments}
             year={settlementYear}
             month={settlementMonth}
@@ -493,12 +630,52 @@ export function App() {
             onSaveStudent={handleSaveStudent}
             onDeleteStudent={handleDeleteStudent}
             onAddLocation={handleAddLocation}
+            onRenameLocation={handleRenameLocation}
             onRemoveLocation={handleRemoveLocation}
+            onAddSubject={handleAddSubject}
+            onRenameSubject={handleRenameSubject}
+            onRemoveSubject={handleRemoveSubject}
+            onSavePaymentMethod={handleSavePaymentMethod}
+            onDeletePaymentMethod={handleDeletePaymentMethod}
+            onSetDefaultPaymentMethod={handleSetDefaultPaymentMethod}
             onTogglePaid={handleTogglePaid}
             onOpenSettlement={(stId) => handleOpenSettlementFor(stId)}
           />
         )}
       </main>
+
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 grid grid-cols-3 px-2 py-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('calendar')}
+          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'calendar' ? 'text-indigo-600' : 'text-slate-500'
+          }`}
+        >
+          <CalendarDays className="w-5 h-5" />
+          <span>Lịch</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleOpenSettlementFor()}
+          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'settlement' ? 'text-indigo-600' : 'text-slate-500'
+          }`}
+        >
+          <Receipt className="w-5 h-5" />
+          <span>Thanh toán</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('students')}
+          className={`flex flex-col items-center justify-center py-1 rounded-xl gap-0.5 text-[11px] font-semibold cursor-pointer ${
+            activeTab === 'students' ? 'text-indigo-600' : 'text-slate-500'
+          }`}
+        >
+          <Users className="w-5 h-5" />
+          <span>Quản lý</span>
+        </button>
+      </nav>
 
       <SessionModal
         isOpen={sessionModalOpen}
